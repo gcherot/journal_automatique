@@ -59,7 +59,25 @@ pip install -e ".[dev]"
 journal examples/activite_demo --out journal.pdf
 ```
 
+## Gabarits disponibles
+
+Gabarits faits main : **8, 9, 10, 14, 18** photos. Pour tout autre nombre, une
+**grille régulière de secours** est générée automatiquement (cellules aussi carrées
+que possible, dernière ligne centrée), afin que le programme fonctionne avec un
+nombre variable de photos.
+
 ## État
 
-🚧 Squelette en cours. Les modules `imaging → layout → render` exposent leurs
-signatures et docstrings ; la logique est implémentée progressivement.
+✅ **Première version fonctionnelle de bout en bout** : `loader → imaging → layout
+→ render.pdf` produit une page A4 imprimable. Recadrage borné à 15 %, centré sur les
+visages détectés (OpenCV, optionnel), sans déformation des photos.
+
+Pistes de raffinement identifiées :
+- **justification des lignes** : ajuster la hauteur des cellules aux ratios réels
+  pour supprimer les petites marges résiduelles (actuellement les photos sont
+  centrées dans leur cellule en mode « contain ») ;
+- carte de saillance générale en complément des visages ;
+- export **PPTX** éditable (contrat `PageLayout` déjà commun au PDF).
+
+OpenCV et python-pptx sont **optionnels** : en leur absence, la saillance retombe
+sur un centrage géométrique et l'export PPTX est simplement indisponible.

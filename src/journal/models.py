@@ -59,11 +59,11 @@ class Rect:
     @property
     def ratio(self) -> float:
         """Ratio largeur/hauteur (``w / h``)."""
-        ...
+        return self.w / self.h if self.h else 0.0
 
     def area(self) -> float:
         """Surface du rectangle (``w * h``)."""
-        ...
+        return self.w * self.h
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ class CropBox:
 
     def removed_ratio(self) -> float:
         """Part de surface retirée par le recadrage (0.0 = intact)."""
-        ...
+        return 1.0 - (self.w * self.h)
 
 
 # --------------------------------------------------------------------------- #
@@ -108,7 +108,7 @@ class PhotoInfo:
     @property
     def ratio(self) -> float:
         """Ratio largeur/hauteur en pixels."""
-        ...
+        return self.width_px / self.height_px if self.height_px else 0.0
 
 
 # --------------------------------------------------------------------------- #
@@ -162,9 +162,49 @@ class PageLayout:
 
     def to_dict(self) -> dict:
         """Sérialise le layout en dictionnaire JSON-compatible."""
-        ...
+        return {
+            "width_mm": self.width_mm,
+            "height_mm": self.height_mm,
+            "template_id": self.template_id,
+            "score": self.score,
+            "texts": [
+                {
+                    "text": t.text,
+                    "role": t.role,
+                    "rect_mm": [t.rect_mm.x, t.rect_mm.y, t.rect_mm.w, t.rect_mm.h],
+                }
+                for t in self.texts
+            ],
+            "photos": [
+                {
+                    "path": str(p.path),
+                    "rect_mm": [p.rect_mm.x, p.rect_mm.y, p.rect_mm.w, p.rect_mm.h],
+                    "crop": [p.crop.x, p.crop.y, p.crop.w, p.crop.h],
+                }
+                for p in self.photos
+            ],
+        }
 
     @classmethod
     def from_dict(cls, data: dict) -> PageLayout:
         """Reconstruit un :class:`PageLayout` depuis un dictionnaire JSON."""
-        ...
+        texts = [
+            TextBlock(text=t["text"], rect_mm=Rect(*t["rect_mm"]), role=t["role"])
+            for t in data.get("texts", [])
+        ]
+        photos = [
+            PlacedPhoto(
+                path=Path(p["path"]),
+                rect_mm=Rect(*p["rect_mm"]),
+                crop=CropBox(*p.get("crop", [0.0, 0.0, 1.0, 1.0])),
+            )
+            for p in data.get("photos", [])
+        ]
+        return cls(
+            width_mm=data["width_mm"],
+            height_mm=data["height_mm"],
+            texts=texts,
+            photos=photos,
+            template_id=data.get("template_id"),
+            score=data.get("score"),
+        )

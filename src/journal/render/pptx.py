@@ -17,5 +17,12 @@ class PptxRenderer(Renderer):
     """Moteur d'export PowerPoint (python-pptx)."""
 
     def render(self, pages: list[PageLayout], out_path: Path) -> Path:
-        """Écrit les pages dans un fichier .pptx et renvoie son chemin."""
-        ...
+        """Écrit les pages dans un fichier .pptx et renvoie son chemin.
+
+        Export prévu pour une version ultérieure (retouche manuelle). Le contrat
+        :class:`~journal.models.PageLayout` étant commun au PDF, l'implémentation
+        consistera à transposer chaque rectangle mm en formes python-pptx.
+        """
+        raise NotImplementedError(
+            "L'export PPTX n'est pas encore implémenté (prévu après le rendu PDF)."
+        )

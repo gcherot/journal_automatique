@@ -1,0 +1,25 @@
+{
+  "id": "grid-18-default",
+  "photo_count": 18,
+  "description": "Gabarit 18 photos : 2 photos de tête (paysage) puis 4 lignes x 4 colonnes de vignettes. Rectangles exprimés en fractions (0..1) de la zone photos ; origine en haut à gauche.",
+  "cells": [
+    { "id": "c0",  "x": 0.0,   "y": 0.0,  "w": 0.5,  "h": 0.2,  "prefer": "landscape" },
+    { "id": "c1",  "x": 0.5,   "y": 0.0,  "w": 0.5,  "h": 0.2,  "prefer": "landscape" },
+    { "id": "c2",  "x": 0.0,   "y": 0.2,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c3",  "x": 0.25,  "y": 0.2,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c4",  "x": 0.5,   "y": 0.2,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c5",  "x": 0.75,  "y": 0.2,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c6",  "x": 0.0,   "y": 0.4,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c7",  "x": 0.25,  "y": 0.4,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c8",  "x": 0.5,   "y": 0.4,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c9",  "x": 0.75,  "y": 0.4,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c10", "x": 0.0,   "y": 0.6,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c11", "x": 0.25,  "y": 0.6,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c12", "x": 0.5,   "y": 0.6,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c13", "x": 0.75,  "y": 0.6,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c14", "x": 0.0,   "y": 0.8,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c15", "x": 0.25,  "y": 0.8,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c16", "x": 0.5,   "y": 0.8,  "w": 0.25, "h": 0.2,  "prefer": "any" },
+    { "id": "c17", "x": 0.75,  "y": 0.8,  "w": 0.25, "h": 0.2,  "prefer": "any" }
+  ]
+}
