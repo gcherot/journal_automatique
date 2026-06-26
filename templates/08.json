@@ -1,0 +1,15 @@
+{
+  "id": "grid-08-default",
+  "photo_count": 8,
+  "description": "Gabarit 8 photos : grille 4 lignes x 2 colonnes. Rectangles exprimés en fractions (0..1) de la zone photos ; origine en haut à gauche.",
+  "cells": [
+    { "id": "c0", "x": 0.0,  "y": 0.0,  "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c1", "x": 0.5,  "y": 0.0,  "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c2", "x": 0.0,  "y": 0.25, "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c3", "x": 0.5,  "y": 0.25, "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c4", "x": 0.0,  "y": 0.5,  "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c5", "x": 0.5,  "y": 0.5,  "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c6", "x": 0.0,  "y": 0.75, "w": 0.5, "h": 0.25, "prefer": "landscape" },
+    { "id": "c7", "x": 0.5,  "y": 0.75, "w": 0.5, "h": 0.25, "prefer": "landscape" }
+  ]
+}

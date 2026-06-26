@@ -1,0 +1,16 @@
+{
+  "id": "grid-09-default",
+  "photo_count": 9,
+  "description": "Gabarit 9 photos : grille régulière 3 lignes x 3 colonnes. Rectangles exprimés en fractions (0..1) de la zone photos ; origine en haut à gauche.",
+  "cells": [
+    { "id": "c0", "x": 0.0,        "y": 0.0,        "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c1", "x": 0.3333333,  "y": 0.0,        "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c2", "x": 0.6666666,  "y": 0.0,        "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c3", "x": 0.0,        "y": 0.3333333,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c4", "x": 0.3333333,  "y": 0.3333333,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c5", "x": 0.6666666,  "y": 0.3333333,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c6", "x": 0.0,        "y": 0.6666666,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c7", "x": 0.3333333,  "y": 0.6666666,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" },
+    { "id": "c8", "x": 0.6666666,  "y": 0.6666666,  "w": 0.3333333, "h": 0.3333333, "prefer": "any" }
+  ]
+}

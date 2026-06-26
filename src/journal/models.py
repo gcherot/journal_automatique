@@ -1,0 +1,170 @@
+"""Modèles de données partagés par tout le pipeline.
+
+Ces structures forment le « contrat » entre les étapes. En particulier
+:class:`PageLayout` est la représentation intermédiaire (sérialisable en JSON)
+produite par le moteur de layout et consommée par les moteurs de rendu (PDF, PPTX).
+
+Conventions d'unités :
+- les positions/tailles d'une activité en mémoire restent en millimètres (mm) ;
+- l'origine du repère page est le coin **haut-gauche**, x vers la droite, y vers le bas.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+
+
+class Orientation(str, Enum):
+    """Orientation d'une photo, déduite de son ratio largeur/hauteur."""
+
+    PORTRAIT = "portrait"
+    LANDSCAPE = "landscape"
+    SQUARE = "square"
+
+
+# --------------------------------------------------------------------------- #
+# Entrée
+# --------------------------------------------------------------------------- #
+@dataclass
+class Activity:
+    """Une activité = une page du journal.
+
+    Attributes:
+        title: Titre affiché en haut de page.
+        description: Courte description affichée sous le titre.
+        photo_paths: Chemins des photographies (ordre indifférent).
+        source_dir: Dossier d'origine de l'activité (pour les chemins relatifs).
+    """
+
+    title: str
+    description: str
+    photo_paths: list[Path]
+    source_dir: Path
+
+
+# --------------------------------------------------------------------------- #
+# Géométrie
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class Rect:
+    """Rectangle axis-aligned. Unité homogène au contexte (mm ou fraction)."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def ratio(self) -> float:
+        """Ratio largeur/hauteur (``w / h``)."""
+        ...
+
+    def area(self) -> float:
+        """Surface du rectangle (``w * h``)."""
+        ...
+
+
+@dataclass(frozen=True)
+class CropBox:
+    """Zone conservée d'une photo après recadrage, en fractions (0..1) de l'image.
+
+    ``(0, 0, 1, 1)`` signifie « aucun recadrage ». La surface retirée doit rester
+    sous le seuil ``max_crop_ratio`` de la configuration.
+    """
+
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 1.0
+    h: float = 1.0
+
+    def removed_ratio(self) -> float:
+        """Part de surface retirée par le recadrage (0.0 = intact)."""
+        ...
+
+
+# --------------------------------------------------------------------------- #
+# Analyse image (sortie de `imaging`)
+# --------------------------------------------------------------------------- #
+@dataclass
+class PhotoInfo:
+    """Résultat de l'analyse d'une photo.
+
+    Attributes:
+        path: Chemin du fichier image.
+        width_px: Largeur en pixels (après prise en compte de l'orientation EXIF).
+        height_px: Hauteur en pixels (après prise en compte de l'orientation EXIF).
+        orientation: Orientation déduite du ratio.
+        saliency_box: Zone importante à préserver (fractions 0..1), si détectée.
+    """
+
+    path: Path
+    width_px: int
+    height_px: int
+    orientation: Orientation
+    saliency_box: Rect | None = None
+
+    @property
+    def ratio(self) -> float:
+        """Ratio largeur/hauteur en pixels."""
+        ...
+
+
+# --------------------------------------------------------------------------- #
+# Sortie du layout
+# --------------------------------------------------------------------------- #
+@dataclass
+class PlacedPhoto:
+    """Une photo placée dans une cellule de la page.
+
+    Attributes:
+        path: Chemin de l'image source.
+        rect_mm: Rectangle occupé sur la page, en millimètres.
+        crop: Recadrage appliqué à l'image source (fractions 0..1).
+    """
+
+    path: Path
+    rect_mm: Rect
+    crop: CropBox = field(default_factory=CropBox)
+
+
+@dataclass
+class TextBlock:
+    """Bloc de texte positionné (titre ou description)."""
+
+    text: str
+    rect_mm: Rect
+    role: str  # "title" | "description"
+
+
+@dataclass
+class PageLayout:
+    """Représentation intermédiaire complète d'une page, prête à être rendue.
+
+    C'est le contrat sérialisable en JSON entre `layout` et `render`.
+
+    Attributes:
+        width_mm: Largeur de la page.
+        height_mm: Hauteur de la page.
+        texts: Blocs de texte (titre, description).
+        photos: Photos placées avec leur recadrage.
+        template_id: Identifiant du gabarit retenu (traçabilité/debug).
+        score: Note de composition attribuée par `scoring` (debug).
+    """
+
+    width_mm: float
+    height_mm: float
+    texts: list[TextBlock] = field(default_factory=list)
+    photos: list[PlacedPhoto] = field(default_factory=list)
+    template_id: str | None = None
+    score: float | None = None
+
+    def to_dict(self) -> dict:
+        """Sérialise le layout en dictionnaire JSON-compatible."""
+        ...
+
+    @classmethod
+    def from_dict(cls, data: dict) -> PageLayout:
+        """Reconstruit un :class:`PageLayout` depuis un dictionnaire JSON."""
+        ...

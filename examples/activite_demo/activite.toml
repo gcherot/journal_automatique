@@ -1,0 +1,12 @@
+# Exemple d'activité. Un dossier de ce type = une page du journal.
+
+titre = "Atelier peinture d'automne"
+description = """
+Cette semaine, les enfants ont exploré les couleurs de l'automne en peignant \
+avec des feuilles ramassées dans la cour. Un grand moment de découverte et \
+de motricité fine !
+"""
+
+# Les photos sont lues depuis le sous-dossier ./photos/ (ordre indifférent).
+# On peut éventuellement forcer un sous-dossier différent :
+# photos_dir = "photos"
