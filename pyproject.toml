@@ -12,15 +12,18 @@ license = { text = "MIT" }
 authors = [{ name = "Laurine Mattheyses" }]
 keywords = ["journal", "maternelle", "layout", "pdf", "collage"]
 
+# Dépendances de base : suffisantes pour générer un PDF.
 dependencies = [
-    "pillow>=10.0",        # ouverture / mesure / recadrage des images
-    "opencv-python>=4.8",  # analyse (visages, saillance)
-    "smartcrop>=0.3",      # détection de la zone importante d'une photo
-    "reportlab>=4.0",      # rendu PDF imprimable
-    "python-pptx>=0.6",    # export PowerPoint éditable (optionnel)
+    "pillow>=10.0",    # ouverture / mesure / recadrage des images
+    "reportlab>=4.0",  # rendu PDF imprimable
 ]
 
 [project.optional-dependencies]
+# Détection de visages pour éviter de recadrer les éléments importants.
+# Optionnel : sans, le recadrage retombe sur un centrage géométrique.
+faces = ["opencv-python>=4.8"]
+# Export PowerPoint éditable (prévu ultérieurement).
+pptx = ["python-pptx>=0.6"]
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
