@@ -55,6 +55,10 @@ def load_activity(activity_dir: Path) -> Activity:
         description=description,
         photo_paths=photo_paths,
         source_dir=activity_dir,
+        domaine=str(data.get("domaine", "")).strip(),
+        competences=str(data.get("competences", "")).strip(),
+        classe=str(data.get("classe", "")).strip(),
+        periode=str(data.get("periode", "")).strip(),
     )
 
 

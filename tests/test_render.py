@@ -40,11 +40,7 @@ def test_pdf_is_created(tmp_path) -> None:
     """Le rendu écrit bien un fichier PDF non vide."""
     activity = _make_activity(tmp_path, 9)
     photos = analyze_all(activity.photo_paths, detect_saliency=False)
-    from journal.layout.template import load_templates
-
-    layout = build_page_layout(
-        activity, photos, _config(), load_templates(_REPO_ROOT / "templates")
-    )
+    layout = build_page_layout(activity, photos, _config())
     out = tmp_path / "out.pdf"
     PdfRenderer(_theme()).render([layout], out)
     assert out.is_file()

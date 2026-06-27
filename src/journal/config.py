@@ -16,17 +16,47 @@ from journal.models import Rect
 
 
 @dataclass(frozen=True)
+class HeaderConfig:
+    """Géométrie de l'en-tête (encadré domaine/compétences, classe, période)."""
+
+    box: Rect
+    domaine_x_mm: float
+    domaine_y_mm: float
+    domaine_w_mm: float
+    competences_x_mm: float
+    competences_y_mm: float
+    competences_w_mm: float
+    classe_x_mm: float
+    classe_y_mm: float
+    classe_w_mm: float
+    periode_x_mm: float  # bord droit d'ancrage (texte aligné à droite)
+    periode_y_mm: float
+
+
+@dataclass(frozen=True)
+class PhotoRegionConfig:
+    """Zone photos en « L » et paramètres de la mosaïque."""
+
+    top_mm: float
+    bottom_mm: float
+    left_mm: float
+    right_mm: float
+    text_right_mm: float
+    text_bottom_mm: float
+    gutter_mm: float
+    max_crop_ratio: float
+    corner_radius_mm: float
+
+
+@dataclass(frozen=True)
 class PageConfig:
     """Géométrie de la page et zones fixes (en millimètres)."""
 
     width_mm: float
     height_mm: float
-    title_zone: Rect
-    description_zone: Rect
-    photos_zone: Rect
-    gutter_mm: float
-    max_crop_ratio: float
-    corner_radius_mm: float
+    header: HeaderConfig
+    intro: Rect  # colonne de texte (x, y, width ; hauteur dynamique)
+    photos: PhotoRegionConfig
 
 
 @dataclass(frozen=True)
@@ -35,12 +65,15 @@ class ThemeConfig:
 
     title_family: str
     body_family: str
-    title_pt: float
-    description_pt: float
-    caption_pt: float
+    sizes: dict[str, float]  # clés : domaine, competences, classe, periode, lead, body…
     colors: dict[str, str]
     photo_border_mm: float
     photo_shadow: bool
+    header_corner_radius_mm: float
+
+    def size(self, role: str, default: float = 11.0) -> float:
+        """Taille de police (pt) associée à un rôle (``f"{role}_pt"``)."""
+        return self.sizes.get(f"{role}_pt", default)
 
 
 @dataclass(frozen=True)
@@ -56,24 +89,43 @@ def _read_toml(path: Path) -> dict:
         return tomllib.load(fh)
 
 
-def _zone_to_rect(zone: dict) -> Rect:
-    return Rect(zone["x_mm"], zone["y_mm"], zone["width_mm"], zone["height_mm"])
-
-
 def load_page_config(path: Path) -> PageConfig:
     """Charge ``page.toml`` et renvoie un :class:`PageConfig`."""
     data = _read_toml(path)
-    zones = data["zones"]
-    photos = data["photos"]
+    h = data["header"]
+    header = HeaderConfig(
+        box=Rect(h["box_x_mm"], h["box_y_mm"], h["box_w_mm"], h["box_h_mm"]),
+        domaine_x_mm=h["domaine_x_mm"],
+        domaine_y_mm=h["domaine_y_mm"],
+        domaine_w_mm=h["domaine_w_mm"],
+        competences_x_mm=h["competences_x_mm"],
+        competences_y_mm=h["competences_y_mm"],
+        competences_w_mm=h["competences_w_mm"],
+        classe_x_mm=h["classe_x_mm"],
+        classe_y_mm=h["classe_y_mm"],
+        classe_w_mm=h["classe_w_mm"],
+        periode_x_mm=h["periode_x_mm"],
+        periode_y_mm=h["periode_y_mm"],
+    )
+    intro = data["intro"]
+    p = data["photos"]
+    photos = PhotoRegionConfig(
+        top_mm=p["top_mm"],
+        bottom_mm=p["bottom_mm"],
+        left_mm=p["left_mm"],
+        right_mm=p["right_mm"],
+        text_right_mm=p["text_right_mm"],
+        text_bottom_mm=p["text_bottom_mm"],
+        gutter_mm=p["gutter_mm"],
+        max_crop_ratio=p["max_crop_ratio"],
+        corner_radius_mm=p.get("corner_radius_mm", 0.0),
+    )
     return PageConfig(
         width_mm=data["page"]["width_mm"],
         height_mm=data["page"]["height_mm"],
-        title_zone=_zone_to_rect(zones["title"]),
-        description_zone=_zone_to_rect(zones["description"]),
-        photos_zone=_zone_to_rect(zones["photos"]),
-        gutter_mm=photos["gutter_mm"],
-        max_crop_ratio=photos["max_crop_ratio"],
-        corner_radius_mm=photos.get("corner_radius_mm", 0.0),
+        header=header,
+        intro=Rect(intro["x_mm"], intro["y_mm"], intro["width_mm"], 0.0),
+        photos=photos,
     )
 
 
@@ -81,17 +133,16 @@ def load_theme_config(path: Path) -> ThemeConfig:
     """Charge ``theme.toml`` et renvoie un :class:`ThemeConfig`."""
     data = _read_toml(path)
     fonts = data["fonts"]
-    sizes = fonts["sizes"]
     photo = data.get("photo", {})
+    header = data.get("header", {})
     return ThemeConfig(
         title_family=fonts["title_family"],
         body_family=fonts["body_family"],
-        title_pt=sizes["title_pt"],
-        description_pt=sizes["description_pt"],
-        caption_pt=sizes["caption_pt"],
+        sizes=dict(fonts.get("sizes", {})),
         colors=dict(data["colors"]),
         photo_border_mm=photo.get("border_mm", 0.0),
         photo_shadow=photo.get("shadow", False),
+        header_corner_radius_mm=header.get("corner_radius_mm", 3.0),
     )
 
 

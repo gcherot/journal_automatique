@@ -1,10 +1,23 @@
 # Exemple d'activité. Un dossier de ce type = une page du journal.
 
-titre = "Atelier peinture d'automne"
+# En-tête (tout est optionnel : un champ vide est simplement omis).
+domaine = "Explorer le monde."
+competences = "Construire des savoirs et savoir-faire. Explorer la matière, utiliser et manipuler des objets."
+classe = "Classe de TPS PS"
+periode = "Mars avril 2026"
+
+# Accroche (affichée en gras en tête de la colonne de texte).
+titre = "Jeudi 2 avril, la ludothèque de Pleurtuit nous a, à nouveau, proposé des jeux à partager."
+
+# Corps de texte.
 description = """
-Cette semaine, les enfants ont exploré les couleurs de l'automne en peignant \
-avec des feuilles ramassées dans la cour. Un grand moment de découverte et \
-de motricité fine !
+Deux enfants de l'UEMA ont participé à cette matinée de jeux, adaptés à notre âge.
+
+Nous avons fait butiner des abeilles et se déguiser des coccinelles. Nous avons donné à \
+manger à un ourson et habillé Tchoupi.
+Nous avons pu également manipuler des ardoises, des jeux de construction, des cubes et \
+aussi des ustensiles de cuisine.
+Nous avons changé d'atelier environ toutes les 10 minutes, le temps a passé très vite !
 """
 
 # Les photos sont lues depuis le sous-dossier ./photos/ (ordre indifférent).

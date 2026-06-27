@@ -32,16 +32,25 @@ class Activity:
     """Une activité = une page du journal.
 
     Attributes:
-        title: Titre affiché en haut de page.
-        description: Courte description affichée sous le titre.
+        title: Phrase d'accroche (en gras) en tête de la colonne de texte.
+        description: Corps de texte de l'activité.
         photo_paths: Chemins des photographies (ordre indifférent).
         source_dir: Dossier d'origine de l'activité (pour les chemins relatifs).
+        domaine: Domaine d'apprentissage affiché dans l'encadré d'en-tête
+            (ex. « Explorer le monde. »). Optionnel.
+        competences: Compétences travaillées, sous le domaine dans l'encadré.
+        classe: Mention de classe en en-tête (ex. « Classe de TPS PS »).
+        periode: Période affichée en haut à droite (ex. « Mars avril 2026 »).
     """
 
     title: str
     description: str
     photo_paths: list[Path]
     source_dir: Path
+    domaine: str = ""
+    competences: str = ""
+    classe: str = ""
+    periode: str = ""
 
 
 # --------------------------------------------------------------------------- #
@@ -131,11 +140,22 @@ class PlacedPhoto:
 
 @dataclass
 class TextBlock:
-    """Bloc de texte positionné (titre ou description)."""
+    """Bloc de texte positionné.
+
+    Attributes:
+        text: Contenu textuel.
+        rect_mm: Rectangle d'ancrage (x, y = coin haut-gauche ; w = largeur de
+            retour à la ligne ; h indicatif).
+        role: Rôle de style : ``"domaine" | "competences" | "classe" | "periode"
+            | "title" | "description"``.
+        align: Alignement horizontal (``"left" | "right" | "center"``). Pour
+            ``"right"``, ``rect_mm.x`` désigne le bord droit d'ancrage.
+    """
 
     text: str
     rect_mm: Rect
-    role: str  # "title" | "description"
+    role: str
+    align: str = "left"
 
 
 @dataclass
@@ -147,16 +167,18 @@ class PageLayout:
     Attributes:
         width_mm: Largeur de la page.
         height_mm: Hauteur de la page.
-        texts: Blocs de texte (titre, description).
-        photos: Photos placées avec leur recadrage.
-        template_id: Identifiant du gabarit retenu (traçabilité/debug).
-        score: Note de composition attribuée par `scoring` (debug).
+        texts: Blocs de texte (en-tête, accroche, description).
+        photos: Photos placées avec leur recadrage éventuel.
+        panels: Rectangles de fond (ex. encadré beige de l'en-tête).
+        template_id: Identifiant du moteur/gabarit retenu (traçabilité/debug).
+        score: Note de composition (debug), si applicable.
     """
 
     width_mm: float
     height_mm: float
     texts: list[TextBlock] = field(default_factory=list)
     photos: list[PlacedPhoto] = field(default_factory=list)
+    panels: list[Rect] = field(default_factory=list)
     template_id: str | None = None
     score: float | None = None
 
@@ -167,10 +189,12 @@ class PageLayout:
             "height_mm": self.height_mm,
             "template_id": self.template_id,
             "score": self.score,
+            "panels": [[r.x, r.y, r.w, r.h] for r in self.panels],
             "texts": [
                 {
                     "text": t.text,
                     "role": t.role,
+                    "align": t.align,
                     "rect_mm": [t.rect_mm.x, t.rect_mm.y, t.rect_mm.w, t.rect_mm.h],
                 }
                 for t in self.texts
@@ -189,7 +213,12 @@ class PageLayout:
     def from_dict(cls, data: dict) -> PageLayout:
         """Reconstruit un :class:`PageLayout` depuis un dictionnaire JSON."""
         texts = [
-            TextBlock(text=t["text"], rect_mm=Rect(*t["rect_mm"]), role=t["role"])
+            TextBlock(
+                text=t["text"],
+                rect_mm=Rect(*t["rect_mm"]),
+                role=t["role"],
+                align=t.get("align", "left"),
+            )
             for t in data.get("texts", [])
         ]
         photos = [
@@ -200,11 +229,13 @@ class PageLayout:
             )
             for p in data.get("photos", [])
         ]
+        panels = [Rect(*r) for r in data.get("panels", [])]
         return cls(
             width_mm=data["width_mm"],
             height_mm=data["height_mm"],
             texts=texts,
             photos=photos,
+            panels=panels,
             template_id=data.get("template_id"),
             score=data.get("score"),
         )

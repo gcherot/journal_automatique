@@ -1,70 +1,164 @@
 """Orchestration du moteur de layout.
 
-Enchaîne ``selector → solver → scoring`` sur tous les gabarits candidats, conserve
-la meilleure composition et assemble le :class:`~journal.models.PageLayout` final
-(texte + photos placées).
+Assemble la page au style « maquette du journal » :
+- l'en-tête (encadré domaine/compétences + classe + période) ;
+- la colonne de texte (accroche en gras + description) ;
+- la mosaïque justifiée des photos, dans la zone en « L ».
+
+Produit un :class:`~journal.models.PageLayout` (contrat de rendu).
 """
 
 from __future__ import annotations
 
-from journal.config import Config
-from journal.layout.scoring import score
-from journal.layout.selector import select_templates
-from journal.layout.solver import solve
-from journal.layout.template import Template
-from journal.models import Activity, PageLayout, PhotoInfo, TextBlock
+import dataclasses
+import math
+
+from journal.config import Config, PageConfig, ThemeConfig
+from journal.layout.justified import pack_justified
+from journal.models import Activity, PageLayout, PhotoInfo, Rect, TextBlock
+
+#: Interligne utilisé pour estimer la hauteur de la colonne de texte (≈ rendu).
+_LEADING = 1.3
+#: Marge (mm) ajoutée sous le texte avant que les photos passent en pleine largeur.
+_TEXT_BOTTOM_MARGIN_MM = 6.0
 
 
 def build_page_layout(
     activity: Activity,
     photos: list[PhotoInfo],
     config: Config,
-    templates_by_count: dict[int, list[Template]],
 ) -> PageLayout:
-    """Construit le meilleur :class:`~journal.models.PageLayout` pour une activité.
+    """Construit le :class:`~journal.models.PageLayout` d'une activité.
 
     Args:
-        activity: Activité (titre, description, photos).
+        activity: Activité (en-tête, accroche, description, photos).
         photos: Photos analysées correspondantes.
         config: Configuration page + thème.
-        templates_by_count: Gabarits disponibles indexés par nombre de photos.
 
     Returns:
-        Le :class:`~journal.models.PageLayout` retenu (meilleur score).
+        Le :class:`~journal.models.PageLayout` prêt à rendre.
     """
-    candidates = select_templates(photos, templates_by_count)
+    page = config.page
+    texts, panels = _build_header(activity, page)
+    texts += _build_intro(activity, page)
 
-    best = None
-    best_score = float("-inf")
-    for template in candidates:
-        candidate = solve(template, photos, config.page)
-        value = score(candidate, photos, config.page)
-        if value > best_score:
-            best_score = value
-            best = candidate
-
-    assert best is not None  # select_templates renvoie toujours au moins un gabarit
+    # La colonne de texte « repousse » les photos à droite tant qu'elle dure :
+    # on estime sa hauteur pour que la mosaïque passe en pleine largeur juste après.
+    text_bottom = _estimate_text_bottom(activity, page, config.theme)
+    region = dataclasses.replace(page.photos, text_bottom_mm=text_bottom)
+    placed = pack_justified(photos, region)
 
     return PageLayout(
-        width_mm=config.page.width_mm,
-        height_mm=config.page.height_mm,
-        texts=_place_texts(activity, config),
-        photos=best.placed,
-        template_id=best.template_id,
-        score=best_score,
+        width_mm=page.width_mm,
+        height_mm=page.height_mm,
+        texts=texts,
+        photos=placed,
+        panels=panels,
+        template_id="justified",
     )
 
 
-def _place_texts(activity: Activity, config: Config) -> list[TextBlock]:
-    """Construit les blocs de texte (titre, description) aux zones fixes."""
-    blocks = [
-        TextBlock(text=activity.title, rect_mm=config.page.title_zone, role="title"),
-    ]
+def _estimate_text_bottom(activity: Activity, page: PageConfig, theme: ThemeConfig) -> float:
+    """Estime l'ordonnée (mm) de fin de la colonne de texte (accroche + description).
+
+    Approximation indépendante du moteur de rendu : on évalue le nombre de lignes à
+    partir d'une largeur de caractère moyenne (~0,52 × taille de police). La valeur
+    est bornée entre une hauteur minimale et la limite configurée, et reste sûre
+    grâce à une marge sous le texte.
+    """
+    col = page.intro
+    y = col.y
+    if activity.title:
+        y += _estimate_block_height(activity.title, col.w, theme.size("lead"))
+        y += 2.0  # petit écart accroche → description
+    if activity.description:
+        y += _estimate_block_height(activity.description, col.w, theme.size("body"))
+    y += _TEXT_BOTTOM_MARGIN_MM
+
+    lo = page.photos.top_mm + 20.0
+    hi = page.photos.text_bottom_mm
+    return max(lo, min(y, hi))
+
+
+def _estimate_block_height(text: str, width_mm: float, size_pt: float) -> float:
+    """Hauteur (mm) approximative d'un paragraphe une fois renvoyé à la ligne."""
+    char_w_mm = size_pt * 0.52 / 2.834646  # pt → mm
+    chars_per_line = max(1, int(width_mm / char_w_mm))
+    line_mm = size_pt * _LEADING / 2.834646
+
+    lines = 0.0
+    for paragraph in text.splitlines():
+        stripped = paragraph.strip()
+        if not stripped:
+            lines += 0.6  # ligne vide (espacement de paragraphe)
+            continue
+        lines += math.ceil(len(stripped) / chars_per_line)
+    return lines * line_mm
+
+
+def _build_header(activity: Activity, page: PageConfig) -> tuple[list[TextBlock], list[Rect]]:
+    """Construit les blocs de l'en-tête et l'encadré de fond éventuel."""
+    h = page.header
+    texts: list[TextBlock] = []
+    panels: list[Rect] = []
+
+    if activity.domaine or activity.competences:
+        panels.append(h.box)
+    if activity.domaine:
+        texts.append(
+            TextBlock(
+                text=activity.domaine,
+                rect_mm=Rect(h.domaine_x_mm, h.domaine_y_mm, h.domaine_w_mm, 0.0),
+                role="domaine",
+            )
+        )
+    if activity.competences:
+        texts.append(
+            TextBlock(
+                text=activity.competences,
+                rect_mm=Rect(
+                    h.competences_x_mm, h.competences_y_mm, h.competences_w_mm, 0.0
+                ),
+                role="competences",
+            )
+        )
+    if activity.classe:
+        texts.append(
+            TextBlock(
+                text=activity.classe,
+                rect_mm=Rect(h.classe_x_mm, h.classe_y_mm, h.classe_w_mm, 0.0),
+                role="classe",
+            )
+        )
+    if activity.periode:
+        texts.append(
+            TextBlock(
+                text=activity.periode,
+                rect_mm=Rect(h.periode_x_mm, h.periode_y_mm, 0.0, 0.0),
+                role="periode",
+                align="right",
+            )
+        )
+    return texts, panels
+
+
+def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:
+    """Construit l'accroche (gras) et la description, dans la colonne de gauche.
+
+    Les deux blocs partagent la même colonne ; le moteur de rendu les empile
+    (l'accroche puis la description), la hauteur exacte étant mesurée au rendu.
+    """
+    col = page.intro
+    blocks: list[TextBlock] = []
+    if activity.title:
+        blocks.append(
+            TextBlock(text=activity.title, rect_mm=Rect(col.x, col.y, col.w, 0.0), role="title")
+        )
     if activity.description:
         blocks.append(
             TextBlock(
                 text=activity.description,
-                rect_mm=config.page.description_zone,
+                rect_mm=Rect(col.x, col.y, col.w, 0.0),
                 role="description",
             )
         )

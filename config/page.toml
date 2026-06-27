@@ -1,9 +1,11 @@
 # Géométrie de la page et zones FIXES.
 #
-# Toutes les longueurs sont exprimées en millimètres (mm). Le repère a son origine
-# en haut à gauche de la feuille ; x vers la droite, y vers le bas.
-# Ces valeurs définissent la structure constante de chaque page : seul le contenu
-# de la zone "photos" est recomposé automatiquement.
+# Longueurs en millimètres (mm). Origine en haut à gauche ; x vers la droite,
+# y vers le bas. La structure reproduit la maquette du journal :
+#   - un en-tête (encadré domaine/compétences à gauche, classe + période à droite) ;
+#   - une colonne de texte à gauche (accroche en gras + description) ;
+#   - une zone photos en « L » : à droite de la colonne de texte, puis en pleine
+#     largeur sous la colonne de texte. La mosaïque y est calculée automatiquement.
 
 [page]
 format = "A4"
@@ -11,36 +13,48 @@ width_mm = 210.0
 height_mm = 297.0
 
 [margins]
-top_mm = 15.0
-bottom_mm = 15.0
-left_mm = 15.0
-right_mm = 15.0
+top_mm = 12.0
+bottom_mm = 12.0
+left_mm = 12.0
+right_mm = 12.0
 
-# Emplacement fixe du titre.
-[zones.title]
-x_mm = 15.0
-y_mm = 15.0
-width_mm = 180.0
-height_mm = 20.0
+# En-tête.
+[header]
+# Encadré (fond beige) contenant domaine + compétences.
+box_x_mm = 12.0
+box_y_mm = 12.0
+box_w_mm = 84.0
+box_h_mm = 34.0
+# Domaine (gras) à l'intérieur de l'encadré.
+domaine_x_mm = 18.0
+domaine_y_mm = 17.0
+domaine_w_mm = 72.0
+# Compétences (sous le domaine).
+competences_x_mm = 18.0
+competences_y_mm = 26.0
+competences_w_mm = 72.0
+# Classe (à droite de l'encadré).
+classe_x_mm = 110.0
+classe_y_mm = 18.0
+classe_w_mm = 88.0
+# Période (alignée à droite ; periode_x_mm = bord droit).
+periode_x_mm = 198.0
+periode_y_mm = 18.0
 
-# Emplacement fixe de la description.
-[zones.description]
-x_mm = 15.0
-y_mm = 37.0
-width_mm = 180.0
-height_mm = 18.0
+# Colonne de texte (accroche + description), sous l'encadré.
+[intro]
+x_mm = 12.0
+y_mm = 52.0
+width_mm = 84.0
 
-# Zone fixe réservée aux photographies (la composition est calculée à l'intérieur).
-[zones.photos]
-x_mm = 15.0
-y_mm = 58.0
-width_mm = 180.0
-height_mm = 224.0
-
+# Zone photos en « L ».
 [photos]
-# Gouttière minimale entre deux photos (mm).
-gutter_mm = 4.0
-# Part maximale de surface qu'un recadrage est autorisé à retirer (0.0–1.0).
-max_crop_ratio = 0.15
-# Rayon d'arrondi des coins des photos (mm) ; 0 = coins droits.
-corner_radius_mm = 1.5
+top_mm = 50.0        # haut de la zone (sous la ligne classe/période)
+bottom_mm = 285.0    # bas de la zone
+left_mm = 12.0       # bord gauche (pleine largeur, sous la colonne de texte)
+right_mm = 198.0     # bord droit
+text_right_mm = 100.0    # x de départ des photos tant que y < text_bottom_mm
+text_bottom_mm = 205.0   # en deçà : photos à droite ; au-delà : pleine largeur
+gutter_mm = 3.0          # gouttière entre photos
+max_crop_ratio = 0.15    # recadrage maximal autorisé (la mosaïque en use peu)
+corner_radius_mm = 0.0   # arrondi des coins des photos

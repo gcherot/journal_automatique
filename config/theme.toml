@@ -6,20 +6,33 @@
 title_family = "Quicksand"
 body_family = "OpenSans"
 
+# Tailles de police (points) par rôle.
 [fonts.sizes]
-title_pt = 28.0
-description_pt = 12.0
+domaine_pt = 13.0
+competences_pt = 9.5
+classe_pt = 13.0
+periode_pt = 13.0
+lead_pt = 12.0          # accroche (champ "titre")
+body_pt = 11.0          # description
 caption_pt = 9.0
 
 [colors]
-title = "#2B5D7A"
+domaine = "#5A5240"        # brun chaud de l'encadré
+competences = "#6B6450"
+classe = "#5B7E9E"         # bleu-gris de l'en-tête
+periode = "#5B7E9E"
+title = "#1F3A5F"          # accroche en gras (bleu nuit)
 description = "#444444"
 background = "#FFFFFF"
-photo_border = "#E0E0E0"
-accent = "#F2A65A"
+header_box = "#E4DAC0"     # fond beige de l'encadré
+photo_border = "#FFFFFF"
 
 [photo]
 # Épaisseur du liseré autour de chaque photo (mm) ; 0 = aucun.
 border_mm = 0.0
 # Ombre portée légère sous les photos.
 shadow = false
+
+[header]
+# Rayon d'arrondi de l'encadré beige (mm).
+corner_radius_mm = 3.0

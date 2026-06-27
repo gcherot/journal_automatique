@@ -1,12 +1,13 @@
 """Rendu PDF imprimable via ReportLab.
 
-Dessine chaque :class:`~journal.models.PageLayout` sur une page A4 : titre et
-description aux zones fixes, puis chaque photo dans son rectangle en appliquant le
-recadrage (:class:`~journal.models.CropBox`) et le thème (polices, couleurs, liseré).
+Dessine chaque :class:`~journal.models.PageLayout` sur une page A4 :
+- les panneaux de fond (encadré beige de l'en-tête) ;
+- les textes selon leur rôle (domaine, compétences, classe, période, accroche,
+  description) avec la police, la taille, la couleur et l'alignement du thème ;
+- les photos de la mosaïque, dans leur rectangle, sans déformation.
 
-Conventions : le layout est en millimètres avec l'origine en haut à gauche ;
-ReportLab travaille en points avec l'origine en bas à gauche. Les helpers ci-dessous
-font la conversion.
+Conventions : le layout est en millimètres, origine en haut à gauche ; ReportLab
+travaille en points, origine en bas à gauche. Les helpers font la conversion.
 """
 
 from __future__ import annotations
@@ -22,12 +23,18 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from journal.config import ThemeConfig
-from journal.models import PageLayout, PlacedPhoto, TextBlock
+from journal.models import PageLayout, PlacedPhoto, Rect, TextBlock
 from journal.render.base import Renderer
 
-#: Polices ReportLab intégrées utilisées en repli si aucune TTF n'est fournie.
-_FALLBACK_TITLE = "Helvetica-Bold"
+_FALLBACK_BOLD = "Helvetica-Bold"
 _FALLBACK_BODY = "Helvetica"
+
+#: Rôles rendus en gras.
+_BOLD_ROLES = {"domaine", "title"}
+#: Interligne (multiple de la taille de police).
+_LEADING = 1.3
+#: Espacement vertical (mm) entre l'accroche et la description.
+_INTRO_GAP_MM = 2.0
 
 
 class PdfRenderer(Renderer):
@@ -36,7 +43,7 @@ class PdfRenderer(Renderer):
     def __init__(self, theme: ThemeConfig, fonts_dir: Path | None = None) -> None:
         super().__init__(theme)
         self._fonts_dir = fonts_dir
-        self._title_font = _FALLBACK_TITLE
+        self._bold_font = _FALLBACK_BOLD
         self._body_font = _FALLBACK_BODY
         self._register_fonts()
 
@@ -54,15 +61,16 @@ class PdfRenderer(Renderer):
         c = canvas.Canvas(str(out_path), pagesize=page_size)
         for page in pages:
             self._draw_background(c, page)
-            for text in page.texts:
-                self._draw_text(c, text, page)
+            for panel in page.panels:
+                self._draw_panel(c, panel, page)
+            self._draw_texts(c, page)
             for photo in page.photos:
                 self._draw_photo(c, photo, page)
             c.showPage()
         c.save()
         return out_path
 
-    # -- Helpers de dessin ------------------------------------------------ #
+    # -- Fonds ------------------------------------------------------------ #
     def _draw_background(self, c: canvas.Canvas, page: PageLayout) -> None:
         color = self.theme.colors.get("background")
         if not color:
@@ -70,40 +78,73 @@ class PdfRenderer(Renderer):
         c.setFillColor(HexColor(color))
         c.rect(0, 0, page.width_mm * mm, page.height_mm * mm, stroke=0, fill=1)
 
-    def _draw_text(self, c: canvas.Canvas, block: TextBlock, page: PageLayout) -> None:
-        """Dessine un bloc de texte (titre ou description) dans son rectangle."""
-        is_title = block.role == "title"
-        font = self._title_font if is_title else self._body_font
-        size = self.theme.title_pt if is_title else self.theme.description_pt
-        color = self.theme.colors.get("title" if is_title else "description", "#000000")
+    def _draw_panel(self, c: canvas.Canvas, panel: Rect, page: PageLayout) -> None:
+        """Dessine l'encadré beige de l'en-tête (coins arrondis, fin liseré)."""
+        x = panel.x * mm
+        y = page.height_mm * mm - (panel.y + panel.h) * mm
+        radius = self.theme.header_corner_radius_mm * mm
+        c.setFillColor(HexColor(self.theme.colors.get("header_box", "#EEEEEE")))
+        c.setStrokeColor(HexColor(self.theme.colors.get("competences", "#999999")))
+        c.setLineWidth(0.6)
+        c.roundRect(x, y, panel.w * mm, panel.h * mm, radius, stroke=1, fill=1)
+
+    # -- Textes ----------------------------------------------------------- #
+    def _draw_texts(self, c: canvas.Canvas, page: PageLayout) -> None:
+        """Dessine les en-têtes à leur position, puis empile l'accroche + description."""
+        intro: list[TextBlock] = []
+        for block in page.texts:
+            if block.role in ("title", "description"):
+                intro.append(block)
+            else:
+                self._draw_block(c, block, page, block.rect_mm.y)
+
+        # Colonne de texte : accroche (gras) puis description, empilées.
+        if intro:
+            y_cursor = intro[0].rect_mm.y
+            for block in intro:
+                y_cursor = self._draw_block(c, block, page, y_cursor)
+                y_cursor += _INTRO_GAP_MM
+
+    def _draw_block(
+        self, c: canvas.Canvas, block: TextBlock, page: PageLayout, y_top_mm: float
+    ) -> float:
+        """Dessine un bloc de texte ; renvoie l'ordonnée (mm) sous la dernière ligne."""
+        font = self._bold_font if block.role in _BOLD_ROLES else self._body_font
+        size = self.theme.size(block.role)
+        color = self.theme.colors.get(block.role, "#000000")
+        leading_mm = (size * _LEADING) / mm
 
         c.setFont(font, size)
         c.setFillColor(HexColor(color))
 
-        line_height = size * 1.25
-        max_width = block.rect_mm.w * mm
-        lines = _wrap_text(block.text, font, size, max_width)
+        width_pt = block.rect_mm.w * mm if block.rect_mm.w > 0 else None
+        lines = (
+            _wrap_text(block.text, font, size, width_pt) if width_pt else [block.text]
+        )
 
-        # Coordonnées : on part du haut du rectangle (origine ReportLab en bas).
-        top_y = page.height_mm * mm - block.rect_mm.y * mm
-        x = block.rect_mm.x * mm
-        baseline = top_y - size
+        x_pt = block.rect_mm.x * mm
+        baseline = page.height_mm * mm - y_top_mm * mm - size
         for line in lines:
-            c.drawString(x, baseline, line)
-            baseline -= line_height
+            if block.align == "right":
+                c.drawRightString(x_pt, baseline, line)
+            elif block.align == "center":
+                c.drawCentredString(x_pt, baseline, line)
+            else:
+                c.drawString(x_pt, baseline, line)
+            baseline -= size * _LEADING
 
+        return y_top_mm + len(lines) * leading_mm
+
+    # -- Photos ----------------------------------------------------------- #
     def _draw_photo(self, c: canvas.Canvas, photo: PlacedPhoto, page: PageLayout) -> None:
-        """Dessine une photo recadrée dans son rectangle millimétrique."""
+        """Dessine une photo (éventuellement recadrée) dans son rectangle."""
         image = self._load_cropped(photo)
 
         x = photo.rect_mm.x * mm
         w = photo.rect_mm.w * mm
         h = photo.rect_mm.h * mm
-        # Conversion origine haut-gauche → bas-gauche.
         y = page.height_mm * mm - (photo.rect_mm.y + photo.rect_mm.h) * mm
 
-        # preserveAspectRatio=True : jamais de déformation ; le recadrage a déjà
-        # rapproché le ratio de la cellule, le reliquat éventuel reste centré.
         c.drawImage(
             ImageReader(image),
             x,
@@ -132,18 +173,20 @@ class PdfRenderer(Renderer):
         crop = photo.crop
         if (crop.x, crop.y, crop.w, crop.h) != (0.0, 0.0, 1.0, 1.0):
             w_px, h_px = img.size
-            left = round(crop.x * w_px)
-            upper = round(crop.y * h_px)
-            right = round((crop.x + crop.w) * w_px)
-            lower = round((crop.y + crop.h) * h_px)
-            img = img.crop((left, upper, right, lower))
+            box = (
+                round(crop.x * w_px),
+                round(crop.y * h_px),
+                round((crop.x + crop.w) * w_px),
+                round((crop.y + crop.h) * h_px),
+            )
+            img = img.crop(box)
         return img
 
     def _register_fonts(self) -> None:
         """Enregistre les TTF de ``assets/fonts`` si présentes, sinon garde le repli."""
         if not self._fonts_dir or not self._fonts_dir.is_dir():
             return
-        self._title_font = self._try_register(self.theme.title_family) or _FALLBACK_TITLE
+        self._bold_font = self._try_register(self.theme.title_family) or _FALLBACK_BOLD
         self._body_font = self._try_register(self.theme.body_family) or _FALLBACK_BODY
 
     def _try_register(self, family: str) -> str | None:

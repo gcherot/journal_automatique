@@ -18,31 +18,42 @@ un dossier de photos), le programme produit **une page A4** au rendu « fait mai
 ## Choix techniques
 
 - Python ≥ 3.11.
-- Mise en page = **gabarits** (grilles décrites en JSON) **+ ajustement
-  algorithmique** (solver) aux proportions réelles des photos.
+- Mise en page = **mosaïque « justifiée »** : des rangées de photos de même hauteur,
+  aux largeurs proportionnelles à leurs ratios, alignées bord à bord — comme une
+  composition faite main. Pas de gabarit par nombre de photos : **fonctionne pour un
+  nombre quelconque** de photos.
 - Représentation intermédiaire **`PageLayout`** (JSON) : contrat entre le moteur de
   layout et le rendu, ce qui permet de brancher plusieurs exports.
 - Rendu PDF via **ReportLab** ; export **PPTX** éditable prévu via `python-pptx`.
 - Thème propre au journal (identité indépendante).
 
+## Structure d'une page
+
+Reproduit la maquette du journal :
+
+- **En-tête** : encadré beige (domaine + compétences) à gauche, classe et période à
+  droite ;
+- **colonne de texte** à gauche : accroche en gras puis description ;
+- **zone photos en « L »** : à droite de la colonne de texte, puis en pleine largeur
+  en dessous. La mosaïque y est calculée automatiquement.
+
 ## Pipeline
 
 ```
-loader          → Activity { titre, description, [chemins photos] }
+loader          → Activity { domaine, compétences, classe, période,
+                             accroche, description, [chemins photos] }
 imaging         → pour chaque photo : ratio, orientation, EXIF, zone importante
-layout.selector → choisit des gabarits candidats (selon N photos + orientations)
-layout.solver   → affecte les photos aux cellules (l'ordre peut changer),
-                  ajuste les tailles aux ratios réels, calcule rects + recadrages ≤ 15 %
-layout.scoring  → note chaque candidat (espace, crop, alignement, marges)
-layout.engine   → garde le meilleur                          → PageLayout (JSON)
-render.pdf      → dessine le PageLayout avec ReportLab        → journal.pdf
+layout.justified→ mosaïque justifiée (rangées de hauteur égale, bord à bord),
+                  étirement borné par le budget de recadrage (≤ 15 %)
+layout.engine   → en-tête + colonne de texte + mosaïque        → PageLayout (JSON)
+render.pdf      → dessine le PageLayout avec ReportLab          → journal.pdf
 ```
 
 ## Contraintes de composition
 
 - Détection automatique de l'orientation (portrait, paysage, carré).
-- Recadrage léger autorisé : **≤ 15 % de la surface** originale, en évitant les
-  éléments importants.
+- Les photos **conservent leurs proportions** ; recadrage léger seulement si besoin,
+  **≤ 15 % de la surface**, centré pour éviter les éléments importants (visages).
 - L'ordre des photos peut être modifié pour améliorer la composition.
 - Objectifs : usage optimal de l'espace, tailles harmonieuses, alignements réguliers,
   marges homogènes, aspect professionnel.
@@ -50,7 +61,9 @@ render.pdf      → dessine le PageLayout avec ReportLab        → journal.pdf
 ## Installation
 
 ```bash
-pip install -e ".[dev]"
+pip install -e .            # base (Pillow + ReportLab)
+pip install -e ".[faces]"   # + détection de visages (OpenCV, optionnel)
+pip install -e ".[dev]"     # + outils de test
 ```
 
 ## Utilisation
@@ -59,24 +72,19 @@ pip install -e ".[dev]"
 journal examples/activite_demo --out journal.pdf
 ```
 
-## Gabarits disponibles
-
-Gabarits faits main : **8, 9, 10, 14, 18** photos. Pour tout autre nombre, une
-**grille régulière de secours** est générée automatiquement (cellules aussi carrées
-que possible, dernière ligne centrée), afin que le programme fonctionne avec un
-nombre variable de photos.
+Les champs de l'en-tête (`domaine`, `competences`, `classe`, `periode`) sont
+optionnels dans `activite.toml` ; un champ vide est simplement omis.
 
 ## État
 
-✅ **Première version fonctionnelle de bout en bout** : `loader → imaging → layout
-→ render.pdf` produit une page A4 imprimable. Recadrage borné à 15 %, centré sur les
-visages détectés (OpenCV, optionnel), sans déformation des photos.
+✅ **Version fonctionnelle de bout en bout** : `loader → imaging → layout →
+render.pdf` produit une page A4 imprimable au style de la maquette (en-tête, texte à
+gauche, mosaïque justifiée). Photos sans déformation, recadrage borné à 15 % centré
+sur les visages détectés (OpenCV, optionnel).
 
-Pistes de raffinement identifiées :
-- **justification des lignes** : ajuster la hauteur des cellules aux ratios réels
-  pour supprimer les petites marges résiduelles (actuellement les photos sont
-  centrées dans leur cellule en mode « contain ») ;
+Pistes de raffinement :
 - carte de saillance générale en complément des visages ;
+- variantes de composition (photo « vedette » mise en avant, légendes) ;
 - export **PPTX** éditable (contrat `PageLayout` déjà commun au PDF).
 
 OpenCV et python-pptx sont **optionnels** : en leur absence, la saillance retombe
