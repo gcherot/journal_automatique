@@ -1,0 +1,27 @@
+# Page de couverture du journal. Déposez ce dossier (ou un dossier nommé
+# « couverture ») à côté des activités : il devient la première page, non numérotée.
+# Tous les champs sauf « titre » sont optionnels.
+
+titre = "JOURNAL DE CLASSE"
+numero = "4"                         # numéro du journal (affiché après le titre)
+sous_titre = "Voilà le printemps !"
+
+# Masthead (haut de page).
+ecole = "École maternelle Bel Air"
+classe = "Classe de TPS PS"
+periode = "Mars avril 2026"
+
+# Texte du bandeau de gauche (sommaire). Les lignes vides séparent les paragraphes.
+sommaire = """
+Nous avons accueilli une toute-petite. Elle s'appelle Céleste.
+
+Le mardi 24 mars, nous avons fêté carnaval.
+
+La ludothèque nous a proposé des jeux le 2 avril.
+
+Le 2 avril, nous avons aussi célébré la journée mondiale de l'autisme.
+
+Nous sommes allés voir les aînés des Girandières le 7 avril.
+"""
+
+# Les photos de couverture sont lues depuis ./photos/ (typiquement 5 à 15).

@@ -16,6 +16,12 @@ lead_pt = 12.0          # accroche (champ "titre")
 body_pt = 11.0          # description
 caption_pt = 9.0
 page_number_pt = 10.0   # numéro de page
+# Page de couverture.
+cover_title_pt = 40.0
+cover_number_pt = 24.0
+cover_subtitle_pt = 15.0
+cover_masthead_pt = 12.0
+cover_summary_pt = 12.0
 
 [colors]
 domaine = "#5A5240"        # brun chaud de l'encadré
@@ -28,6 +34,14 @@ page_number = "#888888"    # numéro de page
 background = "#FFFFFF"
 header_box = "#E4DAC0"     # fond beige de l'encadré
 photo_border = "#FFFFFF"
+# Page de couverture.
+cover_title = "#E7A6C6"      # grand titre (rose pâle)
+cover_number = "#E7A6C6"
+cover_subtitle = "#5B7E9E"
+cover_masthead = "#5B7E9E"   # école / classe / période
+cover_summary = "#4A4636"    # texte du bandeau
+cover_band = "#E8E2C6"       # fond du bandeau (beige clair)
+rule = "#9AAEC0"             # filets horizontaux du masthead
 
 [photo]
 # Épaisseur du liseré autour de chaque photo (mm) ; 0 = aucun.

@@ -24,8 +24,8 @@ from pathlib import Path
 
 from journal.config import load_config
 from journal.imaging.analyze import analyze_all
-from journal.layout.engine import build_page_layout
-from journal.loader import find_activity_dirs, load_activity
+from journal.layout.engine import build_cover_layout, build_page_layout
+from journal.loader import find_activity_dirs, find_cover_dir, load_activity, load_cover
 from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
 
@@ -62,16 +62,31 @@ def build_parser() -> argparse.ArgumentParser:
         default=_DEFAULT_CONFIG,
         help="Dossier de configuration (page.toml, theme.toml).",
     )
+    parser.add_argument(
+        "--cover",
+        type=Path,
+        default=None,
+        help=(
+            "Dossier de couverture (couverture.toml + photos/). Par défaut, détecté "
+            "automatiquement (dossier contenant couverture.toml)."
+        ),
+    )
     return parser
 
 
-def run(paths: list[Path], out_path: Path, config_dir: Path) -> Path:
+def run(
+    paths: list[Path],
+    out_path: Path,
+    config_dir: Path,
+    cover_path: Path | None = None,
+) -> Path:
     """Exécute le pipeline pour une ou plusieurs activités et écrit le journal PDF.
 
     Args:
         paths: Dossiers d'activités et/ou dossiers parents (cf. ``find_activity_dirs``).
         out_path: Chemin du PDF de sortie.
         config_dir: Dossier de configuration (``page.toml``, ``theme.toml``).
+        cover_path: Dossier de couverture explicite ; sinon détection automatique.
 
     Returns:
         Le chemin du PDF généré.
@@ -80,6 +95,14 @@ def run(paths: list[Path], out_path: Path, config_dir: Path) -> Path:
         ValueError: Si aucune activité n'est trouvée.
     """
     config = load_config(config_dir)
+
+    # Détection éventuelle d'une page de couverture (explicite ou automatique).
+    cover_dir = cover_path
+    if cover_dir is None:
+        for path in paths:
+            cover_dir = find_cover_dir(path)
+            if cover_dir is not None:
+                break
 
     activity_dirs: list[Path] = []
     for path in paths:
@@ -90,6 +113,11 @@ def run(paths: list[Path], out_path: Path, config_dir: Path) -> Path:
         raise ValueError("Aucune activité trouvée (fichier activite.toml manquant).")
 
     pages: list[PageLayout] = []
+    if cover_dir is not None:
+        cover = load_cover(cover_dir)
+        cover_photos = analyze_all(cover.photo_paths)
+        pages.append(build_cover_layout(cover, cover_photos, config))
+
     for activity_dir in activity_dirs:
         activity = load_activity(activity_dir)
         photos = analyze_all(activity.photo_paths)
@@ -105,7 +133,12 @@ def main(argv: list[str] | None = None) -> int:
     """Point d'entrée du script console. Renvoie un code de sortie."""
     args = build_parser().parse_args(argv)
     try:
-        out = run(paths=args.paths, out_path=args.out, config_dir=args.config)
+        out = run(
+            paths=args.paths,
+            out_path=args.out,
+            config_dir=args.config,
+            cover_path=args.cover,
+        )
     except (FileNotFoundError, ValueError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1

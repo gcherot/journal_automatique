@@ -23,14 +23,14 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from journal.config import FooterConfig, ThemeConfig
-from journal.models import PageLayout, PlacedPhoto, Rect, TextBlock
+from journal.models import PageLayout, Panel, PlacedPhoto, TextBlock
 from journal.render.base import Renderer
 
 _FALLBACK_BOLD = "Helvetica-Bold"
 _FALLBACK_BODY = "Helvetica"
 
 #: Rôles rendus en gras.
-_BOLD_ROLES = {"domaine", "title"}
+_BOLD_ROLES = {"domaine", "title", "cover_title", "cover_number", "cover_summary"}
 #: Interligne (multiple de la taille de police).
 _LEADING = 1.3
 #: Espacement vertical (mm) entre l'accroche et la description.
@@ -71,14 +71,17 @@ class PdfRenderer(Renderer):
             page_size = (210 * mm, 297 * mm)
 
         c = canvas.Canvas(str(out_path), pagesize=page_size)
-        for index, page in enumerate(pages):
+        number = first_number
+        for page in pages:
             self._draw_background(c, page)
             for panel in page.panels:
                 self._draw_panel(c, panel, page)
             self._draw_texts(c, page)
             for photo in page.photos:
                 self._draw_photo(c, photo, page)
-            self._draw_page_number(c, page, first_number + index)
+            if page.numbered:
+                self._draw_page_number(c, page, number)
+                number += 1
             c.showPage()
         c.save()
         return out_path
@@ -102,15 +105,19 @@ class PdfRenderer(Renderer):
         c.setFillColor(HexColor(color))
         c.rect(0, 0, page.width_mm * mm, page.height_mm * mm, stroke=0, fill=1)
 
-    def _draw_panel(self, c: canvas.Canvas, panel: Rect, page: PageLayout) -> None:
-        """Dessine l'encadré beige de l'en-tête (coins arrondis, fin liseré)."""
-        x = panel.x * mm
-        y = page.height_mm * mm - (panel.y + panel.h) * mm
-        radius = self.theme.header_corner_radius_mm * mm
-        c.setFillColor(HexColor(self.theme.colors.get("header_box", "#EEEEEE")))
-        c.setStrokeColor(HexColor(self.theme.colors.get("competences", "#999999")))
-        c.setLineWidth(0.6)
-        c.roundRect(x, y, panel.w * mm, panel.h * mm, radius, stroke=1, fill=1)
+    def _draw_panel(self, c: canvas.Canvas, panel: Panel, page: PageLayout) -> None:
+        """Dessine un rectangle de fond (encadré, bandeau ou filet)."""
+        rect = panel.rect_mm
+        x = rect.x * mm
+        y = page.height_mm * mm - (rect.y + rect.h) * mm
+        radius = panel.radius_mm * mm
+        c.setFillColor(HexColor(self.theme.colors.get(panel.color, "#EEEEEE")))
+        if panel.border:
+            c.setStrokeColor(HexColor(self.theme.colors.get("competences", "#999999")))
+            c.setLineWidth(0.6)
+        c.roundRect(
+            x, y, rect.w * mm, rect.h * mm, radius, stroke=1 if panel.border else 0, fill=1
+        )
 
     # -- Textes ----------------------------------------------------------- #
     def _draw_texts(self, c: canvas.Canvas, page: PageLayout) -> None:

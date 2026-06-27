@@ -9,8 +9,8 @@ from PIL import Image
 
 from journal.config import load_theme_config
 from journal.imaging.analyze import analyze_all
-from journal.layout.engine import build_page_layout
-from journal.models import Activity
+from journal.layout.engine import build_cover_layout, build_page_layout
+from journal.models import Activity, Cover
 from journal.render.pdf import PdfRenderer
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +49,49 @@ def test_pdf_is_created(tmp_path) -> None:
     assert out.is_file()
     assert out.stat().st_size > 0
     assert out.read_bytes().startswith(b"%PDF")
+
+
+def test_cover_page_is_unnumbered(tmp_path) -> None:
+    """La couverture n'est pas numérotée ; la première activité devient la page 1."""
+    config = _config()
+    # Couverture (10 photos) + 1 activité.
+    cphotos_dir = tmp_path / "cov" / "photos"
+    cphotos_dir.mkdir(parents=True)
+    cpaths = []
+    for i in range(10):
+        p = cphotos_dir / f"c{i}.jpg"
+        Image.new("RGB", (1200, 800), (200, 180, 120)).save(p)
+        cpaths.append(p)
+    cover = Cover(
+        title="JOURNAL", photo_paths=cpaths, source_dir=tmp_path / "cov",
+        subtitle="Sous-titre", number="4",
+    )
+    cphotos = analyze_all(cover.photo_paths, detect_saliency=False)
+    cover_page = build_cover_layout(cover, cphotos, config)
+    assert cover_page.numbered is False
+
+    activity = _make_activity(tmp_path, 6, name="act")
+    aphotos = analyze_all(activity.photo_paths, detect_saliency=False)
+    act_page = build_page_layout(activity, aphotos, config)
+
+    out = tmp_path / "journal.pdf"
+    PdfRenderer(_theme(), footer=config.page.footer).render([cover_page, act_page], out)
+
+    fitz = pytest.importorskip("fitz")
+    doc = fitz.open(out)
+    assert doc.page_count == 2
+
+    def footer_texts(page):
+        return [
+            s["text"]
+            for b in page.get_text("dict")["blocks"]
+            for line in b.get("lines", [])
+            for s in line["spans"]
+            if s["bbox"][1] > page.rect.height * 0.9
+        ]
+
+    assert footer_texts(doc[0]) == []  # couverture sans numéro
+    assert footer_texts(doc[1]) == ["1"]  # première activité = page 1
 
 
 def test_multipage_journal_has_numbered_pages(tmp_path) -> None:

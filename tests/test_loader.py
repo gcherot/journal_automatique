@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from journal.loader import find_activity_dirs, load_activity
+from journal.loader import find_activity_dirs, find_cover_dir, load_activity, load_cover
 
 
 def _make_activity_dir(directory: Path, title: str = "Titre", n_photos: int = 3) -> Path:
@@ -53,3 +53,36 @@ def test_load_activity_reads_header_fields(tmp_path) -> None:
 def test_missing_dir_raises(tmp_path) -> None:
     with pytest.raises(FileNotFoundError):
         find_activity_dirs(tmp_path / "nope")
+
+
+def _make_cover_dir(directory: Path) -> Path:
+    photos = directory / "photos"
+    photos.mkdir(parents=True)
+    Image.new("RGB", (1200, 800), (200, 180, 120)).save(photos / "c0.jpg")
+    (directory / "couverture.toml").write_text(
+        'titre = "JOURNAL"\nsous_titre = "Sous-titre"\nnumero = "4"\n', encoding="utf-8"
+    )
+    return directory
+
+
+def test_find_cover_dir_in_parent(tmp_path) -> None:
+    """Un sous-dossier de couverture est détecté ; il n'est pas vu comme activité."""
+    _make_cover_dir(tmp_path / "00_couverture")
+    _make_activity_dir(tmp_path / "01_act")
+    cover = find_cover_dir(tmp_path)
+    assert cover is not None and cover.name == "00_couverture"
+    # La couverture ne doit pas figurer parmi les activités.
+    assert [p.name for p in find_activity_dirs(tmp_path)] == ["01_act"]
+
+
+def test_find_cover_dir_none_when_absent(tmp_path) -> None:
+    _make_activity_dir(tmp_path / "01_act")
+    assert find_cover_dir(tmp_path) is None
+
+
+def test_load_cover_reads_fields(tmp_path) -> None:
+    cover = load_cover(_make_cover_dir(tmp_path / "cov"))
+    assert cover.title == "JOURNAL"
+    assert cover.subtitle == "Sous-titre"
+    assert cover.number == "4"
+    assert len(cover.photo_paths) == 1

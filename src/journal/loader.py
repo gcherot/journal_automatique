@@ -15,10 +15,13 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from journal.models import Activity
+from journal.models import Activity, Cover
 
 #: Nom du fichier descriptif d'une activité.
 ACTIVITY_FILE = "activite.toml"
+
+#: Nom du fichier descriptif de la page de couverture.
+COVER_FILE = "couverture.toml"
 
 #: Extensions d'images reconnues dans le dossier de photos.
 SUPPORTED_IMAGE_SUFFIXES: frozenset[str] = frozenset(
@@ -43,6 +46,60 @@ def find_activity_dirs(path: Path) -> list[Path]:
         return [path]
     return sorted(
         d for d in path.iterdir() if d.is_dir() and (d / ACTIVITY_FILE).is_file()
+    )
+
+
+def find_cover_dir(path: Path) -> Path | None:
+    """Renvoie le dossier de couverture sous ``path``, ou ``None`` s'il n'y en a pas.
+
+    - Si ``path`` contient ``couverture.toml`` → ``path``.
+    - Sinon, premier sous-dossier direct contenant ``couverture.toml`` (trié par nom).
+    """
+    path = path.resolve()
+    if not path.is_dir():
+        return None
+    if (path / COVER_FILE).is_file():
+        return path
+    candidates = sorted(
+        d for d in path.iterdir() if d.is_dir() and (d / COVER_FILE).is_file()
+    )
+    return candidates[0] if candidates else None
+
+
+def load_cover(cover_dir: Path) -> Cover:
+    """Lit un dossier de couverture (``couverture.toml`` + ``photos/``).
+
+    Raises:
+        FileNotFoundError: Si ``couverture.toml`` est absent.
+        ValueError: Si le titre est manquant ou si aucune photo n'est trouvée.
+    """
+    cover_dir = cover_dir.resolve()
+    toml_path = cover_dir / COVER_FILE
+    if not toml_path.is_file():
+        raise FileNotFoundError(f"Fichier de couverture introuvable : {toml_path}")
+
+    with open(toml_path, "rb") as fh:
+        data = tomllib.load(fh)
+
+    title = str(data.get("titre", "")).strip()
+    if not title:
+        raise ValueError(f"Le champ 'titre' est manquant dans {toml_path}")
+
+    photos_dir = cover_dir / data.get("photos_dir", "photos")
+    photo_paths = _find_photos(photos_dir)
+    if not photo_paths:
+        raise ValueError(f"Aucune photo trouvée dans {photos_dir}")
+
+    return Cover(
+        title=title,
+        photo_paths=photo_paths,
+        source_dir=cover_dir,
+        subtitle=str(data.get("sous_titre", "")).strip(),
+        number=str(data.get("numero", "")).strip(),
+        ecole=str(data.get("ecole", "")).strip(),
+        classe=str(data.get("classe", "")).strip(),
+        periode=str(data.get("periode", "")).strip(),
+        summary=str(data.get("sommaire", "")).strip(),
     )
 
 

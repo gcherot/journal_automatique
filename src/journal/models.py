@@ -53,6 +53,34 @@ class Activity:
     periode: str = ""
 
 
+@dataclass
+class Cover:
+    """Page de couverture du journal.
+
+    Attributes:
+        title: Titre du journal (ex. « JOURNAL DE CLASSE »).
+        subtitle: Sous-titre (ex. « Voilà le printemps ! »).
+        number: Numéro du journal affiché après le titre (optionnel).
+        ecole: Nom de l'école, en tête à gauche (optionnel).
+        classe: Mention de classe, en tête au centre (optionnel).
+        periode: Période, en tête à droite (optionnel).
+        summary: Texte du bandeau de gauche (sommaire), paragraphes séparés par des
+            lignes vides (optionnel).
+        photo_paths: Photos de la couverture (typiquement 5 à 15).
+        source_dir: Dossier d'origine de la couverture.
+    """
+
+    title: str
+    photo_paths: list[Path]
+    source_dir: Path
+    subtitle: str = ""
+    number: str = ""
+    ecole: str = ""
+    classe: str = ""
+    periode: str = ""
+    summary: str = ""
+
+
 # --------------------------------------------------------------------------- #
 # Géométrie
 # --------------------------------------------------------------------------- #
@@ -146,16 +174,33 @@ class TextBlock:
         text: Contenu textuel.
         rect_mm: Rectangle d'ancrage (x, y = coin haut-gauche ; w = largeur de
             retour à la ligne ; h indicatif).
-        role: Rôle de style : ``"domaine" | "competences" | "classe" | "periode"
-            | "title" | "description"``.
+        role: Rôle de style (ex. ``"domaine"``, ``"title"``, ``"cover_title"``…).
         align: Alignement horizontal (``"left" | "right" | "center"``). Pour
-            ``"right"``, ``rect_mm.x`` désigne le bord droit d'ancrage.
+            ``"right"``, ``rect_mm.x`` désigne le bord droit d'ancrage ; pour
+            ``"center"``, le centre horizontal.
     """
 
     text: str
     rect_mm: Rect
     role: str
     align: str = "left"
+
+
+@dataclass
+class Panel:
+    """Rectangle de fond (encadré, bandeau, filet) dessiné sous les textes.
+
+    Attributes:
+        rect_mm: Rectangle en millimètres.
+        color: Clé de couleur du thème (ex. ``"header_box"``, ``"cover_band"``).
+        radius_mm: Rayon d'arrondi des coins (0 = coins droits).
+        border: Trace un fin liseré si vrai.
+    """
+
+    rect_mm: Rect
+    color: str = "header_box"
+    radius_mm: float = 0.0
+    border: bool = False
 
 
 @dataclass
@@ -169,7 +214,8 @@ class PageLayout:
         height_mm: Hauteur de la page.
         texts: Blocs de texte (en-tête, accroche, description).
         photos: Photos placées avec leur recadrage éventuel.
-        panels: Rectangles de fond (ex. encadré beige de l'en-tête).
+        panels: Rectangles de fond (encadré, bandeau, filets).
+        numbered: Si vrai, la page reçoit un numéro de page (faux pour la couverture).
         template_id: Identifiant du moteur/gabarit retenu (traçabilité/debug).
         score: Note de composition (debug), si applicable.
     """
@@ -178,7 +224,8 @@ class PageLayout:
     height_mm: float
     texts: list[TextBlock] = field(default_factory=list)
     photos: list[PlacedPhoto] = field(default_factory=list)
-    panels: list[Rect] = field(default_factory=list)
+    panels: list[Panel] = field(default_factory=list)
+    numbered: bool = True
     template_id: str | None = None
     score: float | None = None
 
@@ -189,7 +236,16 @@ class PageLayout:
             "height_mm": self.height_mm,
             "template_id": self.template_id,
             "score": self.score,
-            "panels": [[r.x, r.y, r.w, r.h] for r in self.panels],
+            "numbered": self.numbered,
+            "panels": [
+                {
+                    "rect_mm": [p.rect_mm.x, p.rect_mm.y, p.rect_mm.w, p.rect_mm.h],
+                    "color": p.color,
+                    "radius_mm": p.radius_mm,
+                    "border": p.border,
+                }
+                for p in self.panels
+            ],
             "texts": [
                 {
                     "text": t.text,
@@ -229,13 +285,22 @@ class PageLayout:
             )
             for p in data.get("photos", [])
         ]
-        panels = [Rect(*r) for r in data.get("panels", [])]
+        panels = [
+            Panel(
+                rect_mm=Rect(*p["rect_mm"]),
+                color=p.get("color", "header_box"),
+                radius_mm=p.get("radius_mm", 0.0),
+                border=p.get("border", False),
+            )
+            for p in data.get("panels", [])
+        ]
         return cls(
             width_mm=data["width_mm"],
             height_mm=data["height_mm"],
             texts=texts,
             photos=photos,
             panels=panels,
+            numbered=data.get("numbered", True),
             template_id=data.get("template_id"),
             score=data.get("score"),
         )

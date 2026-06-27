@@ -96,9 +96,34 @@ On peut aussi lister explicitement les dossiers dans l'ordre voulu :
 journal 02_jardinage/ 01_ludotheque/ --out journal.pdf
 ```
 
-Les champs de l'en-tête (`domaine`, `competences`, `classe`, `periode`) sont
-optionnels dans `activite.toml` ; un champ vide est simplement omis. La
-numérotation des pages se règle dans `config/page.toml` (section `[footer]`).
+### Page de couverture
+
+Ajoutez un dossier de **couverture** (un `couverture.toml` + un `photos/`) : il
+devient la **première page** du journal, **non numérotée** (la première activité
+est alors la page 1). Il est détecté automatiquement s'il se trouve parmi les
+dossiers, ou indiqué via `--cover` :
+
+```
+mon_journal/
+├── 00_couverture/   (couverture.toml + photos/)   ← page de couverture
+├── 01_ludotheque/   (activite.toml + photos/)
+└── 02_jardinage/    (activite.toml + photos/)
+```
+
+```bash
+journal mon_journal/ --out journal.pdf
+# ou explicitement :
+journal mon_journal/ --cover mon_journal/00_couverture --out journal.pdf
+```
+
+La couverture reprend la maquette : masthead (école / classe / période), grand
+titre + numéro, sous-titre, **bandeau de texte à gauche** (champ `sommaire`) et
+**mosaïque de photos à droite** (5 à 15 photos). Voir `examples/couverture_demo/`.
+
+Tous les champs de l'en-tête d'activité (`domaine`, `competences`, `classe`,
+`periode`) et de la couverture (sauf `titre`) sont optionnels ; un champ vide est
+simplement omis. La numérotation des pages se règle dans `config/page.toml`
+(section `[footer]`).
 
 ## État
 

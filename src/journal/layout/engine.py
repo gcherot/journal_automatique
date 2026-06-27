@@ -1,9 +1,12 @@
 """Orchestration du moteur de layout.
 
-Assemble la page au style « maquette du journal » :
+Assemble une page d'activité au style « maquette du journal » :
 - l'en-tête (encadré domaine/compétences + classe + période) ;
 - la colonne de texte (accroche en gras + description) ;
 - la mosaïque justifiée des photos, dans la zone en « L ».
+
+Et la page de couverture (:func:`build_cover_layout`) : masthead, bandeau de texte
+à gauche, mosaïque de photos à droite.
 
 Produit un :class:`~journal.models.PageLayout` (contrat de rendu).
 """
@@ -15,7 +18,7 @@ import math
 
 from journal.config import Config, PageConfig, ThemeConfig
 from journal.layout.justified import pack_justified
-from journal.models import Activity, PageLayout, PhotoInfo, Rect, TextBlock
+from journal.models import Activity, Cover, PageLayout, Panel, PhotoInfo, Rect, TextBlock
 
 #: Interligne utilisé pour estimer la hauteur de la colonne de texte (≈ rendu).
 _LEADING = 1.3
@@ -96,14 +99,16 @@ def _estimate_block_height(text: str, width_mm: float, size_pt: float) -> float:
     return lines * line_mm
 
 
-def _build_header(activity: Activity, page: PageConfig) -> tuple[list[TextBlock], list[Rect]]:
+def _build_header(activity: Activity, page: PageConfig) -> tuple[list[TextBlock], list[Panel]]:
     """Construit les blocs de l'en-tête et l'encadré de fond éventuel."""
     h = page.header
     texts: list[TextBlock] = []
-    panels: list[Rect] = []
+    panels: list[Panel] = []
 
     if activity.domaine or activity.competences:
-        panels.append(h.box)
+        panels.append(
+            Panel(rect_mm=h.box, color="header_box", radius_mm=3.0, border=True)
+        )
     if activity.domaine:
         texts.append(
             TextBlock(
@@ -163,3 +168,78 @@ def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:
             )
         )
     return blocks
+
+
+def build_cover_layout(
+    cover: Cover, photos: list[PhotoInfo], config: Config
+) -> PageLayout:
+    """Construit le :class:`~journal.models.PageLayout` de la page de couverture.
+
+    Masthead en haut (école / classe / période, titre + numéro, sous-titre, séparés
+    par des filets), bandeau de texte à gauche, mosaïque de photos à droite. La page
+    de couverture n'est pas numérotée.
+    """
+    page = config.page
+    c = page.cover
+
+    panels: list[Panel] = [Panel(rect_mm=c.band, color="cover_band")]
+    panels += [
+        Panel(rect_mm=Rect(c.rules_x0_mm, y, c.rules_x1_mm - c.rules_x0_mm, 0.4), color="rule")
+        for y in c.rule_ys_mm
+    ]
+
+    texts: list[TextBlock] = []
+    if cover.ecole:
+        texts.append(
+            TextBlock(cover.ecole, Rect(c.ecole.x, c.ecole.y, c.ecole.w, 0.0), "cover_masthead")
+        )
+    if cover.classe:
+        texts.append(
+            TextBlock(
+                cover.classe, Rect(c.classe.x, c.classe.y, 0.0, 0.0), "cover_masthead", "center"
+            )
+        )
+    if cover.periode:
+        texts.append(
+            TextBlock(
+                cover.periode, Rect(c.periode_x_mm, c.periode_y_mm, 0.0, 0.0),
+                "cover_masthead", "right",
+            )
+        )
+    if cover.title:
+        texts.append(
+            TextBlock(cover.title, Rect(c.title.x, c.title.y, c.title.w, 0.0), "cover_title")
+        )
+    if cover.number:
+        # Numéro aligné à droite, en bout de la ligne de titre.
+        texts.append(
+            TextBlock(
+                cover.number, Rect(c.title.x + c.title.w, c.title.y, 0.0, 0.0),
+                "cover_number", "right",
+            )
+        )
+    if cover.subtitle:
+        texts.append(
+            TextBlock(
+                cover.subtitle, Rect(c.subtitle.x, c.subtitle.y, c.subtitle.w, 0.0),
+                "cover_subtitle", "center",
+            )
+        )
+    if cover.summary:
+        texts.append(
+            TextBlock(
+                cover.summary, Rect(c.summary.x, c.summary.y, c.summary.w, 0.0), "cover_summary"
+            )
+        )
+
+    placed = pack_justified(photos, c.photos)
+
+    return PageLayout(
+        width_mm=page.width_mm,
+        height_mm=page.height_mm,
+        texts=texts,
+        photos=placed,
+        panels=panels,
+        numbered=False,
+        template_id="cover",
+    )

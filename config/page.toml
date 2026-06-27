@@ -52,6 +52,48 @@ width_mm = 84.0
 show_page_number = true
 margin_bottom_mm = 8.0
 
+# Page de couverture : masthead en haut, bandeau de texte à gauche, photos à droite.
+[cover]
+# En-tête : école (gauche), classe (centre), période (droite).
+ecole_x_mm = 14.0
+ecole_y_mm = 16.0
+ecole_w_mm = 90.0
+classe_x_mm = 105.0     # centre d'ancrage (texte centré)
+classe_y_mm = 16.0
+periode_x_mm = 196.0    # bord droit d'ancrage (texte aligné à droite)
+periode_y_mm = 16.0
+# Grand titre du journal + numéro.
+title_x_mm = 40.0
+title_y_mm = 30.0
+title_w_mm = 158.0
+number_gap_mm = 4.0
+# Sous-titre (centré).
+subtitle_x_mm = 105.0   # centre d'ancrage
+subtitle_y_mm = 62.0
+subtitle_w_mm = 186.0
+# Filets horizontaux (séparateurs du masthead).
+rules_x0_mm = 14.0
+rules_x1_mm = 196.0
+rule_ys_mm = [24.0, 28.0, 56.0, 60.0, 70.0]
+# Bandeau de texte à gauche.
+band_x_mm = 12.0
+band_y_mm = 76.0
+band_w_mm = 78.0
+band_h_mm = 209.0
+summary_x_mm = 18.0
+summary_y_mm = 84.0
+summary_w_mm = 66.0
+
+# Zone photos de la couverture (rectangle à droite du bandeau).
+[cover.photos]
+top_mm = 76.0
+bottom_mm = 285.0
+left_mm = 95.0
+right_mm = 198.0
+gutter_mm = 3.0
+max_crop_ratio = 0.15
+corner_radius_mm = 0.0
+
 # Zone photos en « L ».
 [photos]
 top_mm = 50.0        # haut de la zone (sous la ligne classe/période)

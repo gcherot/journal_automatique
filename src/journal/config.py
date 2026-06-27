@@ -57,6 +57,29 @@ class FooterConfig:
 
 
 @dataclass(frozen=True)
+class CoverConfig:
+    """Géométrie de la page de couverture (en millimètres).
+
+    Masthead en haut (école / classe / période + titre + sous-titre, séparés par
+    des filets), bandeau de texte à gauche, mosaïque de photos à droite.
+    """
+
+    ecole: Rect  # (x, y, width) ; aligné à gauche
+    classe: Rect  # centré sur classe.x
+    periode_x_mm: float  # bord droit d'ancrage
+    periode_y_mm: float
+    title: Rect  # (x, y, width)
+    number_gap_mm: float  # écart entre le titre et le numéro
+    subtitle: Rect  # (x, y, width)
+    rules_x0_mm: float
+    rules_x1_mm: float
+    rule_ys_mm: tuple[float, ...]  # ordonnées des filets horizontaux
+    band: Rect  # bandeau de gauche
+    summary: Rect  # texte du bandeau (x, y, width)
+    photos: PhotoRegionConfig
+
+
+@dataclass(frozen=True)
 class PageConfig:
     """Géométrie de la page et zones fixes (en millimètres)."""
 
@@ -66,6 +89,7 @@ class PageConfig:
     intro: Rect  # colonne de texte (x, y, width ; hauteur dynamique)
     photos: PhotoRegionConfig
     footer: FooterConfig
+    cover: CoverConfig
 
 
 @dataclass(frozen=True)
@@ -134,6 +158,7 @@ def load_page_config(path: Path) -> PageConfig:
         show_page_number=f.get("show_page_number", True),
         margin_bottom_mm=f.get("margin_bottom_mm", 8.0),
     )
+    cover = _parse_cover(data["cover"])
     return PageConfig(
         width_mm=data["page"]["width_mm"],
         height_mm=data["page"]["height_mm"],
@@ -141,6 +166,39 @@ def load_page_config(path: Path) -> PageConfig:
         intro=Rect(intro["x_mm"], intro["y_mm"], intro["width_mm"], 0.0),
         photos=photos,
         footer=footer,
+        cover=cover,
+    )
+
+
+def _parse_cover(c: dict) -> CoverConfig:
+    """Construit un :class:`CoverConfig` depuis la section ``[cover]``."""
+    # Zone photos de la couverture : un simple rectangle (pas de forme en L).
+    cp = c["photos"]
+    photos = PhotoRegionConfig(
+        top_mm=cp["top_mm"],
+        bottom_mm=cp["bottom_mm"],
+        left_mm=cp["left_mm"],
+        right_mm=cp["right_mm"],
+        text_right_mm=cp["left_mm"],  # pas de colonne de texte → rectangle plein
+        text_bottom_mm=cp["top_mm"],
+        gutter_mm=cp["gutter_mm"],
+        max_crop_ratio=cp["max_crop_ratio"],
+        corner_radius_mm=cp.get("corner_radius_mm", 0.0),
+    )
+    return CoverConfig(
+        ecole=Rect(c["ecole_x_mm"], c["ecole_y_mm"], c["ecole_w_mm"], 0.0),
+        classe=Rect(c["classe_x_mm"], c["classe_y_mm"], 0.0, 0.0),
+        periode_x_mm=c["periode_x_mm"],
+        periode_y_mm=c["periode_y_mm"],
+        title=Rect(c["title_x_mm"], c["title_y_mm"], c["title_w_mm"], 0.0),
+        number_gap_mm=c.get("number_gap_mm", 4.0),
+        subtitle=Rect(c["subtitle_x_mm"], c["subtitle_y_mm"], c["subtitle_w_mm"], 0.0),
+        rules_x0_mm=c["rules_x0_mm"],
+        rules_x1_mm=c["rules_x1_mm"],
+        rule_ys_mm=tuple(c.get("rule_ys_mm", [])),
+        band=Rect(c["band_x_mm"], c["band_y_mm"], c["band_w_mm"], c["band_h_mm"]),
+        summary=Rect(c["summary_x_mm"], c["summary_y_mm"], c["summary_w_mm"], 0.0),
+        photos=photos,
     )
 
 
