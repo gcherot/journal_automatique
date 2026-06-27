@@ -77,9 +77,9 @@ rules_x1_mm = 196.0
 rule_ys_mm = [24.0, 28.0, 56.0, 60.0, 70.0]
 # Logo de l'école (haut à gauche, à côté du titre). Affiché si fourni.
 logo_x_mm = 13.0
-logo_y_mm = 26.0
+logo_y_mm = 31.0
 logo_w_mm = 24.0
-logo_h_mm = 22.0
+logo_h_mm = 20.0
 # Bandeau de texte à gauche.
 band_x_mm = 12.0
 band_y_mm = 76.0

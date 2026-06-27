@@ -68,6 +68,26 @@ pip install -e ".[dev]"     # + outils de test
 
 ## Utilisation
 
+### Le plus simple : double-clic
+
+Après l'installation (voir plus bas), double-cliquez sur le lanceur correspondant à
+votre système :
+
+- **macOS** : `Generer_journal.command` (la première fois : clic droit ▸ Ouvrir) ;
+- **Windows** : `generer_journal.bat`.
+
+Il **demande le dossier du journal** (par défaut `examples`, tapez un autre chemin
+pour vos propres dossiers) et crée le PDF **dans ce même dossier**, sous le nom
+`journal.pdf` (ex. `examples/journal.pdf`).
+
+Équivalent en ligne de commande :
+
+```bash
+python generer_journal.py
+```
+
+### En ligne de commande (avancé)
+
 Une activité = une page :
 
 ```bash
