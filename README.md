@@ -117,8 +117,14 @@ journal mon_journal/ --cover mon_journal/00_couverture --out journal.pdf
 ```
 
 La couverture reprend la maquette : masthead (école / classe / période), grand
-titre + numéro, sous-titre, **bandeau de texte à gauche** (champ `sommaire`) et
-**mosaïque de photos à droite** (5 à 15 photos). Voir `examples/couverture_demo/`.
+titre (police **Raleway**) + **numéro d'édition** (champ `numero`, à côté du titre),
+sous-titre, **bandeau de texte à gauche** (champ `sommaire`) et **mosaïque de photos
+à droite** (5 à 15 photos). Voir `examples/couverture_demo/`.
+
+Deux images optionnelles, à déposer dans le dossier de couverture :
+- `logo = "logo.png"` — le **logo de l'école**, placé en haut à gauche ;
+- `photo_ronde = "celeste.jpg"` — un **avatar rond** dans le bandeau (tête d'un
+  nouvel élève), rogné en cercle et centré sur le visage.
 
 Tous les champs de l'en-tête d'activité (`domaine`, `competences`, `classe`,
 `periode`) et de la couverture (sauf `titre`) sont optionnels ; un champ vide est

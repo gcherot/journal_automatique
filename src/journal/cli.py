@@ -116,7 +116,8 @@ def run(
     if cover_dir is not None:
         cover = load_cover(cover_dir)
         cover_photos = analyze_all(cover.photo_paths)
-        pages.append(build_cover_layout(cover, cover_photos, config))
+        round_info = analyze_all([cover.round_photo])[0] if cover.round_photo else None
+        pages.append(build_cover_layout(cover, cover_photos, config, round_info))
 
     for activity_dir in activity_dirs:
         activity = load_activity(activity_dir)

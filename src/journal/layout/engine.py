@@ -17,8 +17,19 @@ import dataclasses
 import math
 
 from journal.config import Config, PageConfig, ThemeConfig
+from journal.imaging.crop import compute_crop
 from journal.layout.justified import pack_justified
-from journal.models import Activity, Cover, PageLayout, Panel, PhotoInfo, Rect, TextBlock
+from journal.models import (
+    Activity,
+    Cover,
+    CropBox,
+    PageLayout,
+    Panel,
+    PhotoInfo,
+    PlacedPhoto,
+    Rect,
+    TextBlock,
+)
 
 #: Interligne utilisé pour estimer la hauteur de la colonne de texte (≈ rendu).
 _LEADING = 1.3
@@ -171,13 +182,20 @@ def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:
 
 
 def build_cover_layout(
-    cover: Cover, photos: list[PhotoInfo], config: Config
+    cover: Cover,
+    photos: list[PhotoInfo],
+    config: Config,
+    round_info: PhotoInfo | None = None,
 ) -> PageLayout:
     """Construit le :class:`~journal.models.PageLayout` de la page de couverture.
 
     Masthead en haut (école / classe / période, titre + numéro, sous-titre, séparés
-    par des filets), bandeau de texte à gauche, mosaïque de photos à droite. La page
-    de couverture n'est pas numérotée.
+    par des filets), logo éventuel, bandeau de texte à gauche (avec avatar rond
+    éventuel), mosaïque de photos à droite. La couverture n'est pas numérotée.
+
+    Args:
+        round_info: Analyse de l'avatar du bandeau (pour centrer le recadrage sur le
+            visage), si une photo ronde est fournie.
     """
     page = config.page
     c = page.cover
@@ -211,12 +229,9 @@ def build_cover_layout(
             TextBlock(cover.title, Rect(c.title.x, c.title.y, c.title.w, 0.0), "cover_title")
         )
     if cover.number:
-        # Numéro aligné à droite, en bout de la ligne de titre.
+        # Numéro placé juste après le titre (position calculée au rendu).
         texts.append(
-            TextBlock(
-                cover.number, Rect(c.title.x + c.title.w, c.title.y, 0.0, 0.0),
-                "cover_number", "right",
-            )
+            TextBlock(cover.number, Rect(c.title.x, c.title.y, 0.0, 0.0), "cover_number")
         )
     if cover.subtitle:
         texts.append(
@@ -226,13 +241,28 @@ def build_cover_layout(
             )
         )
     if cover.summary:
+        # Sans avatar, le sommaire démarre en haut du bandeau ; avec, sous l'avatar.
+        summary_y = c.summary.y if cover.round_photo else c.band.y + 8.0
         texts.append(
             TextBlock(
-                cover.summary, Rect(c.summary.x, c.summary.y, c.summary.w, 0.0), "cover_summary"
+                cover.summary, Rect(c.summary.x, summary_y, c.summary.w, 0.0), "cover_summary"
             )
         )
 
     placed = pack_justified(photos, c.photos)
+
+    # Logo de l'école (contenu, non rogné) en haut à gauche.
+    if cover.logo:
+        placed.append(PlacedPhoto(path=cover.logo, rect_mm=c.logo, contain=True))
+
+    # Avatar rond du bandeau (rogné en carré, centré sur le visage).
+    if cover.round_photo:
+        rect = Rect(c.round_cx_mm - c.round_r_mm, c.round_cy_mm - c.round_r_mm,
+                    2 * c.round_r_mm, 2 * c.round_r_mm)
+        crop = (
+            compute_crop(round_info, 1.0, 1.0) if round_info is not None else CropBox()
+        )
+        placed.append(PlacedPhoto(path=cover.round_photo, rect_mm=rect, crop=crop, circle=True))
 
     return PageLayout(
         width_mm=page.width_mm,

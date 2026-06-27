@@ -79,6 +79,8 @@ class Cover:
     classe: str = ""
     periode: str = ""
     summary: str = ""
+    round_photo: Path | None = None  # avatar rond du bandeau (tête d'un nouvel élève)
+    logo: Path | None = None  # logo de l'école (haut de page)
 
 
 # --------------------------------------------------------------------------- #
@@ -159,11 +161,16 @@ class PlacedPhoto:
         path: Chemin de l'image source.
         rect_mm: Rectangle occupé sur la page, en millimètres.
         crop: Recadrage appliqué à l'image source (fractions 0..1).
+        circle: Si vrai, l'image est rognée en cercle (ex. avatar du bandeau).
+        contain: Si vrai, l'image est contenue sans remplir (ex. logo) ; sinon
+            elle remplit son rectangle.
     """
 
     path: Path
     rect_mm: Rect
     crop: CropBox = field(default_factory=CropBox)
+    circle: bool = False
+    contain: bool = False
 
 
 @dataclass
@@ -260,6 +267,8 @@ class PageLayout:
                     "path": str(p.path),
                     "rect_mm": [p.rect_mm.x, p.rect_mm.y, p.rect_mm.w, p.rect_mm.h],
                     "crop": [p.crop.x, p.crop.y, p.crop.w, p.crop.h],
+                    "circle": p.circle,
+                    "contain": p.contain,
                 }
                 for p in self.photos
             ],
@@ -282,6 +291,8 @@ class PageLayout:
                 path=Path(p["path"]),
                 rect_mm=Rect(*p["rect_mm"]),
                 crop=CropBox(*p.get("crop", [0.0, 0.0, 1.0, 1.0])),
+                circle=p.get("circle", False),
+                contain=p.get("contain", False),
             )
             for p in data.get("photos", [])
         ]

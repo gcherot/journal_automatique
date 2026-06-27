@@ -76,6 +76,10 @@ class CoverConfig:
     rule_ys_mm: tuple[float, ...]  # ordonnées des filets horizontaux
     band: Rect  # bandeau de gauche
     summary: Rect  # texte du bandeau (x, y, width)
+    round_cx_mm: float  # avatar rond du bandeau : centre x
+    round_cy_mm: float  # centre y
+    round_r_mm: float  # rayon
+    logo: Rect  # emplacement du logo (haut de page) : x, y, w, h
     photos: PhotoRegionConfig
 
 
@@ -98,6 +102,7 @@ class ThemeConfig:
 
     title_family: str
     body_family: str
+    display_family: str
     sizes: dict[str, float]  # clés : domaine, competences, classe, periode, lead, body…
     colors: dict[str, str]
     photo_border_mm: float
@@ -198,6 +203,10 @@ def _parse_cover(c: dict) -> CoverConfig:
         rule_ys_mm=tuple(c.get("rule_ys_mm", [])),
         band=Rect(c["band_x_mm"], c["band_y_mm"], c["band_w_mm"], c["band_h_mm"]),
         summary=Rect(c["summary_x_mm"], c["summary_y_mm"], c["summary_w_mm"], 0.0),
+        round_cx_mm=c["round_cx_mm"],
+        round_cy_mm=c["round_cy_mm"],
+        round_r_mm=c["round_r_mm"],
+        logo=Rect(c["logo_x_mm"], c["logo_y_mm"], c["logo_w_mm"], c["logo_h_mm"]),
         photos=photos,
     )
 
@@ -211,6 +220,7 @@ def load_theme_config(path: Path) -> ThemeConfig:
     return ThemeConfig(
         title_family=fonts["title_family"],
         body_family=fonts["body_family"],
+        display_family=fonts.get("display_family", fonts["title_family"]),
         sizes=dict(fonts.get("sizes", {})),
         colors=dict(data["colors"]),
         photo_border_mm=photo.get("border_mm", 0.0),

@@ -100,7 +100,26 @@ def load_cover(cover_dir: Path) -> Cover:
         classe=str(data.get("classe", "")).strip(),
         periode=str(data.get("periode", "")).strip(),
         summary=str(data.get("sommaire", "")).strip(),
+        round_photo=_resolve_cover_file(cover_dir, data.get("photo_ronde"), photos_dir),
+        logo=_resolve_cover_file(cover_dir, data.get("logo"), photos_dir),
     )
+
+
+def _resolve_cover_file(cover_dir: Path, value, photos_dir: Path) -> Path | None:
+    """Résout un fichier image optionnel de la couverture (avatar, logo).
+
+    Cherche ``value`` relativement au dossier de couverture puis au dossier photos.
+
+    Raises:
+        ValueError: Si ``value`` est renseigné mais introuvable.
+    """
+    if not value:
+        return None
+    name = str(value).strip()
+    for candidate in (cover_dir / name, photos_dir / name, Path(name)):
+        if candidate.is_file():
+            return candidate
+    raise ValueError(f"Fichier de couverture introuvable : {name}")
 
 
 def load_activity(activity_dir: Path) -> Activity:

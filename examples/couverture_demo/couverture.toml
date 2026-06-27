@@ -3,13 +3,19 @@
 # Tous les champs sauf « titre » sont optionnels.
 
 titre = "JOURNAL DE CLASSE"
-numero = "4"                         # numéro du journal (affiché après le titre)
+numero = "4"                         # n° d'édition, affiché après le titre (modifiable ici)
 sous_titre = "Voilà le printemps !"
 
 # Masthead (haut de page).
 ecole = "École maternelle Bel Air"
 classe = "Classe de TPS PS"
 periode = "Mars avril 2026"
+
+# Logo de l'école (haut à gauche). Déposez le fichier à côté de ce .toml.
+# logo = "logo.png"
+
+# Avatar rond du bandeau (tête d'un nouvel élève), rogné en cercle.
+# photo_ronde = "celeste.jpg"
 
 # Texte du bandeau de gauche (sommaire). Les lignes vides séparent les paragraphes.
 sommaire = """

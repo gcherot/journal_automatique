@@ -30,11 +30,15 @@ _FALLBACK_BOLD = "Helvetica-Bold"
 _FALLBACK_BODY = "Helvetica"
 
 #: Rôles rendus en gras.
-_BOLD_ROLES = {"domaine", "title", "cover_title", "cover_number", "cover_summary"}
+_BOLD_ROLES = {"domaine", "title", "cover_summary"}
+#: Rôles rendus avec la police d'affichage (grand titre de couverture).
+_DISPLAY_ROLES = {"cover_title", "cover_number"}
 #: Interligne (multiple de la taille de police).
 _LEADING = 1.3
 #: Espacement vertical (mm) entre l'accroche et la description.
 _INTRO_GAP_MM = 2.0
+#: Écart horizontal (mm) entre le titre de couverture et son numéro d'édition.
+_COVER_NUMBER_GAP_MM = 4.0
 
 
 class PdfRenderer(Renderer):
@@ -51,6 +55,7 @@ class PdfRenderer(Renderer):
         self._footer = footer
         self._bold_font = _FALLBACK_BOLD
         self._body_font = _FALLBACK_BODY
+        self._display_font = _FALLBACK_BOLD
         self._register_fonts()
 
     # -- API publique ----------------------------------------------------- #
@@ -123,11 +128,22 @@ class PdfRenderer(Renderer):
     def _draw_texts(self, c: canvas.Canvas, page: PageLayout) -> None:
         """Dessine les en-têtes à leur position, puis empile l'accroche + description."""
         intro: list[TextBlock] = []
+        title_block: TextBlock | None = None
+        number_block: TextBlock | None = None
         for block in page.texts:
             if block.role in ("title", "description"):
                 intro.append(block)
+            elif block.role == "cover_title":
+                title_block = block
+                self._draw_block(c, block, page, block.rect_mm.y)
+            elif block.role == "cover_number":
+                number_block = block
             else:
                 self._draw_block(c, block, page, block.rect_mm.y)
+
+        # Numéro d'édition : juste après le titre du journal.
+        if number_block is not None:
+            self._draw_cover_number(c, page, title_block, number_block)
 
         # Colonne de texte : accroche (gras) puis description, empilées.
         if intro:
@@ -136,11 +152,33 @@ class PdfRenderer(Renderer):
                 y_cursor = self._draw_block(c, block, page, y_cursor)
                 y_cursor += _INTRO_GAP_MM
 
+    def _draw_cover_number(
+        self,
+        c: canvas.Canvas,
+        page: PageLayout,
+        title_block: TextBlock | None,
+        number_block: TextBlock,
+    ) -> None:
+        """Dessine le numéro d'édition juste après le titre (légèrement surélevé)."""
+        n_font = self._font_for_role("cover_number")
+        n_size = self.theme.size("cover_number")
+        x = number_block.rect_mm.x * mm
+        if title_block is not None:
+            t_font = self._font_for_role("cover_title")
+            t_size = self.theme.size("cover_title")
+            x = title_block.rect_mm.x * mm + pdfmetrics.stringWidth(
+                title_block.text, t_font, t_size
+            ) + _COVER_NUMBER_GAP_MM * mm
+        baseline = page.height_mm * mm - number_block.rect_mm.y * mm - n_size
+        c.setFont(n_font, n_size)
+        c.setFillColor(HexColor(self.theme.colors.get("cover_number", "#000000")))
+        c.drawString(x, baseline, number_block.text)
+
     def _draw_block(
         self, c: canvas.Canvas, block: TextBlock, page: PageLayout, y_top_mm: float
     ) -> float:
         """Dessine un bloc de texte ; renvoie l'ordonnée (mm) sous la dernière ligne."""
-        font = self._bold_font if block.role in _BOLD_ROLES else self._body_font
+        font = self._font_for_role(block.role)
         size = self.theme.size(block.role)
         color = self.theme.colors.get(block.role, "#000000")
         leading_mm = (size * _LEADING) / mm
@@ -166,9 +204,17 @@ class PdfRenderer(Renderer):
 
         return y_top_mm + len(lines) * leading_mm
 
+    def _font_for_role(self, role: str) -> str:
+        """Police associée à un rôle : affichage (titre couverture), gras, ou corps."""
+        if role in _DISPLAY_ROLES:
+            return self._display_font
+        if role in _BOLD_ROLES:
+            return self._bold_font
+        return self._body_font
+
     # -- Photos ----------------------------------------------------------- #
     def _draw_photo(self, c: canvas.Canvas, photo: PlacedPhoto, page: PageLayout) -> None:
-        """Dessine une photo (éventuellement recadrée) dans son rectangle."""
+        """Dessine une photo (rognée, contenue ou ronde) dans son rectangle."""
         image = self._load_cropped(photo)
 
         x = photo.rect_mm.x * mm
@@ -176,6 +222,17 @@ class PdfRenderer(Renderer):
         h = photo.rect_mm.h * mm
         y = page.height_mm * mm - (photo.rect_mm.y + photo.rect_mm.h) * mm
 
+        if photo.circle:
+            # Rogne en cercle (avatar) : l'image est déjà recadrée en carré.
+            c.saveState()
+            path = c.beginPath()
+            path.circle(x + w / 2.0, y + h / 2.0, min(w, h) / 2.0)
+            c.clipPath(path, stroke=0, fill=0)
+            c.drawImage(ImageReader(image), x, y, width=w, height=h, mask="auto")
+            c.restoreState()
+            return
+
+        # ``contain`` (logo) ou photo de mosaïque : pas de déformation.
         c.drawImage(
             ImageReader(image),
             x,
@@ -188,7 +245,7 @@ class PdfRenderer(Renderer):
         )
 
         border_mm = self.theme.photo_border_mm
-        if border_mm > 0:
+        if border_mm > 0 and not photo.contain:
             c.setStrokeColor(HexColor(self.theme.colors.get("photo_border", "#000000")))
             c.setLineWidth(border_mm * mm)
             c.rect(x, y, w, h, stroke=1, fill=0)
@@ -219,6 +276,9 @@ class PdfRenderer(Renderer):
             return
         self._bold_font = self._try_register(self.theme.title_family) or _FALLBACK_BOLD
         self._body_font = self._try_register(self.theme.body_family) or _FALLBACK_BODY
+        self._display_font = (
+            self._try_register(self.theme.display_family) or self._bold_font
+        )
 
     def _try_register(self, family: str) -> str | None:
         """Tente d'enregistrer ``<family>.ttf``/``.otf`` ; renvoie le nom ou ``None``."""

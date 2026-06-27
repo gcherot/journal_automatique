@@ -94,6 +94,39 @@ def test_cover_page_is_unnumbered(tmp_path) -> None:
     assert footer_texts(doc[1]) == ["1"]  # première activité = page 1
 
 
+def test_cover_avatar_and_logo(tmp_path) -> None:
+    """L'avatar du bandeau est un cercle ; le logo est contenu (non rogné)."""
+    config = _config()
+    photos_dir = tmp_path / "cov" / "photos"
+    photos_dir.mkdir(parents=True)
+    cpaths = []
+    for i in range(8):
+        p = photos_dir / f"c{i}.jpg"
+        Image.new("RGB", (1200, 800), (200, 180, 120)).save(p)
+        cpaths.append(p)
+    avatar = tmp_path / "cov" / "celeste.jpg"
+    Image.new("RGB", (600, 800), (180, 160, 140)).save(avatar)
+    logo = tmp_path / "cov" / "logo.png"
+    Image.new("RGBA", (300, 280), (255, 255, 255, 0)).save(logo)
+
+    cover = Cover(
+        title="JOURNAL", photo_paths=cpaths, source_dir=tmp_path / "cov",
+        number="4", round_photo=avatar, logo=logo,
+    )
+    cphotos = analyze_all(cover.photo_paths, detect_saliency=False)
+    round_info = analyze_all([avatar], detect_saliency=False)[0]
+    page = build_cover_layout(cover, cphotos, config, round_info)
+
+    circles = [p for p in page.photos if p.circle]
+    contains = [p for p in page.photos if p.contain]
+    assert len(circles) == 1 and circles[0].path == avatar
+    assert len(contains) == 1 and contains[0].path == logo
+
+    out = tmp_path / "cover.pdf"
+    PdfRenderer(_theme(), footer=config.page.footer).render([page], out)
+    assert out.read_bytes().startswith(b"%PDF")
+
+
 def test_multipage_journal_has_numbered_pages(tmp_path) -> None:
     """Plusieurs activités produisent un PDF multi-pages numéroté en bas au centre."""
     config = _config()

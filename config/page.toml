@@ -75,14 +75,23 @@ subtitle_w_mm = 186.0
 rules_x0_mm = 14.0
 rules_x1_mm = 196.0
 rule_ys_mm = [24.0, 28.0, 56.0, 60.0, 70.0]
+# Logo de l'école (haut à gauche, à côté du titre). Affiché si fourni.
+logo_x_mm = 13.0
+logo_y_mm = 26.0
+logo_w_mm = 24.0
+logo_h_mm = 22.0
 # Bandeau de texte à gauche.
 band_x_mm = 12.0
 band_y_mm = 76.0
 band_w_mm = 78.0
 band_h_mm = 209.0
 summary_x_mm = 18.0
-summary_y_mm = 84.0
+summary_y_mm = 116.0
 summary_w_mm = 66.0
+# Avatar rond du bandeau (tête d'un nouvel élève). Affiché si fourni.
+round_cx_mm = 51.0
+round_cy_mm = 94.0
+round_r_mm = 15.0
 
 # Zone photos de la couverture (rectangle à droite du bandeau).
 [cover.photos]

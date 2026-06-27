@@ -5,6 +5,8 @@
 # Familles logiques ; les fichiers correspondants sont attendus dans assets/fonts/.
 title_family = "Quicksand"
 body_family = "OpenSans"
+# Police d'affichage du grand titre de couverture (fine, géométrique).
+display_family = "Raleway"
 
 # Tailles de police (points) par rôle.
 [fonts.sizes]
