@@ -22,7 +22,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-from journal.config import ThemeConfig
+from journal.config import FooterConfig, ThemeConfig
 from journal.models import PageLayout, PlacedPhoto, Rect, TextBlock
 from journal.render.base import Renderer
 
@@ -40,16 +40,28 @@ _INTRO_GAP_MM = 2.0
 class PdfRenderer(Renderer):
     """Moteur de rendu PDF (ReportLab)."""
 
-    def __init__(self, theme: ThemeConfig, fonts_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        theme: ThemeConfig,
+        fonts_dir: Path | None = None,
+        footer: FooterConfig | None = None,
+    ) -> None:
         super().__init__(theme)
         self._fonts_dir = fonts_dir
+        self._footer = footer
         self._bold_font = _FALLBACK_BOLD
         self._body_font = _FALLBACK_BODY
         self._register_fonts()
 
     # -- API publique ----------------------------------------------------- #
-    def render(self, pages: list[PageLayout], out_path: Path) -> Path:
-        """Écrit les pages dans un PDF unique et renvoie son chemin."""
+    def render(self, pages: list[PageLayout], out_path: Path, first_number: int = 1) -> Path:
+        """Écrit les pages dans un PDF unique (multi-pages) et renvoie son chemin.
+
+        Args:
+            pages: Pages à dessiner, dans l'ordre du journal.
+            out_path: Chemin du PDF de sortie.
+            first_number: Numéro affiché sur la première page (défaut : 1).
+        """
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -59,16 +71,28 @@ class PdfRenderer(Renderer):
             page_size = (210 * mm, 297 * mm)
 
         c = canvas.Canvas(str(out_path), pagesize=page_size)
-        for page in pages:
+        for index, page in enumerate(pages):
             self._draw_background(c, page)
             for panel in page.panels:
                 self._draw_panel(c, panel, page)
             self._draw_texts(c, page)
             for photo in page.photos:
                 self._draw_photo(c, photo, page)
+            self._draw_page_number(c, page, first_number + index)
             c.showPage()
         c.save()
         return out_path
+
+    def _draw_page_number(self, c: canvas.Canvas, page: PageLayout, number: int) -> None:
+        """Dessine le numéro de page, centré en bas de page."""
+        if self._footer is None or not self._footer.show_page_number:
+            return
+        size = self.theme.size("page_number", 10.0)
+        c.setFont(self._body_font, size)
+        c.setFillColor(HexColor(self.theme.colors.get("page_number", "#888888")))
+        x = page.width_mm * mm / 2.0
+        y = self._footer.margin_bottom_mm * mm
+        c.drawCentredString(x, y, str(number))
 
     # -- Fonds ------------------------------------------------------------ #
     def _draw_background(self, c: canvas.Canvas, page: PageLayout) -> None:

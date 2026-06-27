@@ -47,6 +47,11 @@ x_mm = 12.0
 y_mm = 52.0
 width_mm = 84.0
 
+# Pied de page : numéro de page centré en bas.
+[footer]
+show_page_number = true
+margin_bottom_mm = 8.0
+
 # Zone photos en « L ».
 [photos]
 top_mm = 50.0        # haut de la zone (sous la ligne classe/période)

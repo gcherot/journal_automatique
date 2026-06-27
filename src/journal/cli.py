@@ -1,12 +1,19 @@
 """Interface en ligne de commande.
 
-Exemple :
+Exemples :
 
+    # Une activité = une page
     journal examples/activite_demo --out journal.pdf
 
-Le CLI orchestre le pipeline complet : chargement de l'activité et de la
-configuration, analyse des images, construction du :class:`~journal.models.PageLayout`
-puis rendu PDF.
+    # Un dossier parent contenant plusieurs activités = un journal multi-pages
+    journal mon_journal/ --out journal.pdf
+
+    # Plusieurs dossiers, dans l'ordre indiqué
+    journal activite_1/ activite_2/ activite_3/ --out journal.pdf
+
+Le CLI orchestre le pipeline complet : découverte des activités, analyse des images,
+construction d'un :class:`~journal.models.PageLayout` par activité, puis rendu de
+toutes les pages dans un PDF unique (numérotées en bas au centre).
 """
 
 from __future__ import annotations
@@ -18,7 +25,8 @@ from pathlib import Path
 from journal.config import load_config
 from journal.imaging.analyze import analyze_all
 from journal.layout.engine import build_page_layout
-from journal.loader import load_activity
+from journal.loader import find_activity_dirs, load_activity
+from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
 
 #: Racine du dépôt (……/src/journal/cli.py → remonte de 3 niveaux).
@@ -31,12 +39,16 @@ def build_parser() -> argparse.ArgumentParser:
     """Construit le parseur d'arguments de la commande ``journal``."""
     parser = argparse.ArgumentParser(
         prog="journal",
-        description="Génère la page PDF d'une activité de journal de maternelle.",
+        description="Génère un journal PDF (une page par activité) pour la maternelle.",
     )
     parser.add_argument(
-        "activity_dir",
+        "paths",
         type=Path,
-        help="Dossier de l'activité (contient activite.toml et photos/).",
+        nargs="+",
+        help=(
+            "Dossier(s) d'activité, ou un dossier parent contenant plusieurs "
+            "activités. Chaque activité produit une page, dans l'ordre indiqué."
+        ),
     )
     parser.add_argument(
         "--out",
@@ -53,40 +65,47 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run(
-    activity_dir: Path,
-    out_path: Path,
-    config_dir: Path,
-) -> Path:
-    """Exécute le pipeline pour une activité et écrit le PDF.
+def run(paths: list[Path], out_path: Path, config_dir: Path) -> Path:
+    """Exécute le pipeline pour une ou plusieurs activités et écrit le journal PDF.
 
     Args:
-        activity_dir: Dossier de l'activité à traiter.
+        paths: Dossiers d'activités et/ou dossiers parents (cf. ``find_activity_dirs``).
         out_path: Chemin du PDF de sortie.
         config_dir: Dossier de configuration (``page.toml``, ``theme.toml``).
 
     Returns:
         Le chemin du PDF généré.
+
+    Raises:
+        ValueError: Si aucune activité n'est trouvée.
     """
     config = load_config(config_dir)
-    activity = load_activity(activity_dir)
-    photos = analyze_all(activity.photo_paths)
 
-    layout = build_page_layout(activity, photos, config)
+    activity_dirs: list[Path] = []
+    for path in paths:
+        for activity_dir in find_activity_dirs(path):
+            if activity_dir not in activity_dirs:  # évite les doublons
+                activity_dirs.append(activity_dir)
+    if not activity_dirs:
+        raise ValueError("Aucune activité trouvée (fichier activite.toml manquant).")
 
-    renderer = PdfRenderer(config.theme, fonts_dir=_DEFAULT_FONTS)
-    return renderer.render([layout], out_path)
+    pages: list[PageLayout] = []
+    for activity_dir in activity_dirs:
+        activity = load_activity(activity_dir)
+        photos = analyze_all(activity.photo_paths)
+        pages.append(build_page_layout(activity, photos, config))
+
+    renderer = PdfRenderer(
+        config.theme, fonts_dir=_DEFAULT_FONTS, footer=config.page.footer
+    )
+    return renderer.render(pages, out_path)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Point d'entrée du script console. Renvoie un code de sortie."""
     args = build_parser().parse_args(argv)
     try:
-        out = run(
-            activity_dir=args.activity_dir,
-            out_path=args.out,
-            config_dir=args.config,
-        )
+        out = run(paths=args.paths, out_path=args.out, config_dir=args.config)
     except (FileNotFoundError, ValueError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1

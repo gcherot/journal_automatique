@@ -68,12 +68,37 @@ pip install -e ".[dev]"     # + outils de test
 
 ## Utilisation
 
+Une activité = une page :
+
 ```bash
 journal examples/activite_demo --out journal.pdf
 ```
 
+Un **journal complet** = un dossier parent contenant une activité par sous-dossier.
+Chaque sous-dossier devient une page, dans l'ordre alphabétique (préfixez par
+`01_`, `02_`… pour imposer l'ordre) ; toutes les pages sont fusionnées dans un seul
+PDF, **numérotées en bas au centre** :
+
+```
+mon_journal/
+├── 01_ludotheque/   (activite.toml + photos/)
+├── 02_jardinage/    (activite.toml + photos/)
+└── 03_peinture/     (activite.toml + photos/)
+```
+
+```bash
+journal mon_journal/ --out journal.pdf
+```
+
+On peut aussi lister explicitement les dossiers dans l'ordre voulu :
+
+```bash
+journal 02_jardinage/ 01_ludotheque/ --out journal.pdf
+```
+
 Les champs de l'en-tête (`domaine`, `competences`, `classe`, `periode`) sont
-optionnels dans `activite.toml` ; un champ vide est simplement omis.
+optionnels dans `activite.toml` ; un champ vide est simplement omis. La
+numérotation des pages se règle dans `config/page.toml` (section `[footer]`).
 
 ## État
 

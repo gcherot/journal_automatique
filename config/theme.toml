@@ -15,6 +15,7 @@ periode_pt = 13.0
 lead_pt = 12.0          # accroche (champ "titre")
 body_pt = 11.0          # description
 caption_pt = 9.0
+page_number_pt = 10.0   # numéro de page
 
 [colors]
 domaine = "#5A5240"        # brun chaud de l'encadré
@@ -23,6 +24,7 @@ classe = "#5B7E9E"         # bleu-gris de l'en-tête
 periode = "#5B7E9E"
 title = "#1F3A5F"          # accroche en gras (bleu nuit)
 description = "#444444"
+page_number = "#888888"    # numéro de page
 background = "#FFFFFF"
 header_box = "#E4DAC0"     # fond beige de l'encadré
 photo_border = "#FFFFFF"

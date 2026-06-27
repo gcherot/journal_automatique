@@ -3,6 +3,11 @@
 Un dossier d'activité contient :
 - ``activite.toml`` : ``titre``, ``description`` (et éventuellement ``photos_dir``) ;
 - un sous-dossier de photos (``photos/`` par défaut).
+
+Un **journal** est un ensemble d'activités : on peut pointer soit un dossier
+d'activité (une page), soit un dossier *parent* contenant plusieurs dossiers
+d'activités (une page chacun, dans l'ordre alphabétique des noms de dossiers —
+préfixez par ``01_``, ``02_``… pour imposer l'ordre).
 """
 
 from __future__ import annotations
@@ -12,10 +17,33 @@ from pathlib import Path
 
 from journal.models import Activity
 
+#: Nom du fichier descriptif d'une activité.
+ACTIVITY_FILE = "activite.toml"
+
 #: Extensions d'images reconnues dans le dossier de photos.
 SUPPORTED_IMAGE_SUFFIXES: frozenset[str] = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".heic"}
 )
+
+
+def find_activity_dirs(path: Path) -> list[Path]:
+    """Renvoie les dossiers d'activités sous ``path``, dans l'ordre du journal.
+
+    - Si ``path`` contient lui-même un ``activite.toml`` → une seule activité.
+    - Sinon, ``path`` est traité comme un dossier parent : ses sous-dossiers
+      directs contenant un ``activite.toml`` sont retournés, triés par nom.
+
+    Raises:
+        FileNotFoundError: Si ``path`` n'existe pas.
+    """
+    path = path.resolve()
+    if not path.is_dir():
+        raise FileNotFoundError(f"Dossier introuvable : {path}")
+    if (path / ACTIVITY_FILE).is_file():
+        return [path]
+    return sorted(
+        d for d in path.iterdir() if d.is_dir() and (d / ACTIVITY_FILE).is_file()
+    )
 
 
 def load_activity(activity_dir: Path) -> Activity:
@@ -32,7 +60,7 @@ def load_activity(activity_dir: Path) -> Activity:
         ValueError: Si le titre est manquant ou si aucune photo n'est trouvée.
     """
     activity_dir = activity_dir.resolve()
-    toml_path = activity_dir / "activite.toml"
+    toml_path = activity_dir / ACTIVITY_FILE
     if not toml_path.is_file():
         raise FileNotFoundError(f"Fichier d'activité introuvable : {toml_path}")
 

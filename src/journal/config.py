@@ -49,6 +49,14 @@ class PhotoRegionConfig:
 
 
 @dataclass(frozen=True)
+class FooterConfig:
+    """Pied de page (numéro de page centré en bas)."""
+
+    show_page_number: bool
+    margin_bottom_mm: float  # distance entre le bas de page et la ligne de base
+
+
+@dataclass(frozen=True)
 class PageConfig:
     """Géométrie de la page et zones fixes (en millimètres)."""
 
@@ -57,6 +65,7 @@ class PageConfig:
     header: HeaderConfig
     intro: Rect  # colonne de texte (x, y, width ; hauteur dynamique)
     photos: PhotoRegionConfig
+    footer: FooterConfig
 
 
 @dataclass(frozen=True)
@@ -120,12 +129,18 @@ def load_page_config(path: Path) -> PageConfig:
         max_crop_ratio=p["max_crop_ratio"],
         corner_radius_mm=p.get("corner_radius_mm", 0.0),
     )
+    f = data.get("footer", {})
+    footer = FooterConfig(
+        show_page_number=f.get("show_page_number", True),
+        margin_bottom_mm=f.get("margin_bottom_mm", 8.0),
+    )
     return PageConfig(
         width_mm=data["page"]["width_mm"],
         height_mm=data["page"]["height_mm"],
         header=header,
         intro=Rect(intro["x_mm"], intro["y_mm"], intro["width_mm"], 0.0),
         photos=photos,
+        footer=footer,
     )
 
 
