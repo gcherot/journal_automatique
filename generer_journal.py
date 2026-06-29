@@ -66,8 +66,19 @@ def main() -> int:
     print(f"\nGénération en cours depuis : {dossier}")
     try:
         chemin = run(paths=[dossier], out_path=out_path, config_dir=ROOT / "config")
+    except PermissionError:
+        print(f"\n❌ Impossible d'écrire « {OUTPUT_NAME} ».")
+        print(f"   Le fichier est probablement déjà ouvert dans un lecteur PDF :")
+        print(f"   {out_path}")
+        print("   Fermez-le, puis relancez la génération.")
+        _pause()
+        return 1
     except (FileNotFoundError, ValueError) as exc:
         print(f"\n❌ Erreur : {exc}")
+        _pause()
+        return 1
+    except OSError as exc:
+        print(f"\n❌ Impossible d'écrire le PDF ({out_path}) : {exc}")
         _pause()
         return 1
 

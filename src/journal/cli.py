@@ -150,8 +150,18 @@ def main(argv: list[str] | None = None) -> int:
             config_dir=args.config,
             cover_path=args.cover,
         )
+    except PermissionError:
+        print(
+            f"Erreur : impossible d'écrire « {args.out} » — le fichier est "
+            "probablement ouvert dans un lecteur PDF. Fermez-le et relancez.",
+            file=sys.stderr,
+        )
+        return 1
     except (FileNotFoundError, ValueError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Erreur : impossible d'écrire le PDF ({args.out}) : {exc}", file=sys.stderr)
         return 1
 
     print(f"PDF généré : {out}")
