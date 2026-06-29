@@ -52,3 +52,33 @@ def test_rows_fill_width(photo_region) -> None:
 
 def test_empty_photos(photo_region) -> None:
     assert pack_justified([], photo_region) == []
+
+
+def _overlap(a, b, tol: float = 0.3) -> bool:
+    ix = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+    iy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+    return ix > tol and iy > tol
+
+
+def test_no_overlap_or_overflow_across_configs(photo_region) -> None:
+    """Aucune photo ne se chevauche ni ne déborde, quelle que soit la hauteur de texte.
+
+    Couvre le bug de la rangée sous la « description » : un texte court rendait la
+    bande haut-droite très basse, et sa photo débordait sur la 1re rangée pleine
+    largeur. On balaie toutes les longueurs de texte et des formes variées.
+    """
+    import dataclasses
+
+    shapes = [(1600, 900), (900, 1600), (1200, 1200), (1500, 1000), (1800, 700)]
+    for text_bottom in range(55, 210, 9):
+        for n in range(5, 20):
+            specs = [shapes[(i * 7 + n) % len(shapes)] for i in range(n)]
+            photos = make_photos(specs)
+            region = dataclasses.replace(photo_region, text_bottom_mm=float(text_bottom))
+            placed = pack_justified(photos, region)
+            for i, a in enumerate(placed):
+                assert a.rect_mm.y + a.rect_mm.h <= region.bottom_mm + 0.3
+                for b in placed[i + 1 :]:
+                    assert not _overlap(a.rect_mm, b.rect_mm), (
+                        f"chevauchement (text_bottom={text_bottom}, n={n})"
+                    )

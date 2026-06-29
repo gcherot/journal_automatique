@@ -24,8 +24,9 @@ from journal.imaging.crop import compute_crop
 from journal.models import PhotoInfo, PlacedPhoto, Rect
 
 #: Hauteur minimale (mm) du rectangle haut-droit pour qu'il accueille des photos.
-#: En deçà (texte très court), on passe directement en pleine largeur.
-_MIN_TOP_BLOCK_H = 30.0
+#: En deçà (texte court), on passe directement en pleine largeur — cela évite des
+#: photos étriquées ou trop recadrées dans une bande trop basse à droite du texte.
+_MIN_TOP_BLOCK_H = 45.0
 
 
 def pack_justified(photos: list[PhotoInfo], region: PhotoRegionConfig) -> list[PlacedPhoto]:
@@ -44,11 +45,14 @@ def pack_justified(photos: list[PhotoInfo], region: PhotoRegionConfig) -> list[P
     gutter = region.gutter_mm
     max_crop = region.max_crop_ratio
 
+    # Le rectangle haut s'arrête une gouttière AVANT le rectangle bas, pour
+    # garantir un espace vertical entre la dernière rangée du haut et la première
+    # rangée pleine largeur (sinon elles se touchent à la frontière text_bottom).
     block_top = Rect(
         region.text_right_mm,
         region.top_mm,
         region.right_mm - region.text_right_mm,
-        max(0.0, region.text_bottom_mm - region.top_mm),
+        max(0.0, region.text_bottom_mm - region.top_mm - gutter),
     )
     block_bottom = Rect(
         region.left_mm,
@@ -90,8 +94,10 @@ def _fill_rect(
         return []
 
     n = len(photos)
-    # Bornes d'étirement compatibles avec le budget de recadrage.
-    scale_min, scale_max = 1.0 - max_crop, 1.0 / (1.0 - max_crop)
+    # Étirement maximal vers le haut (le bas n'est PAS borné, pour ne jamais
+    # déborder du rectangle : un contenu trop haut est réduit pile à la hauteur,
+    # le recadrage par photo restant plafonné à ``max_crop`` au moment du rendu).
+    scale_max = 1.0 / (1.0 - max_crop)
 
     best: tuple[float, list[list[PhotoInfo]], list[float], float] | None = None
     for rows_count in range(1, n + 1):
@@ -101,17 +107,15 @@ def _fill_rect(
         avail_h = rect.h - (rows_count - 1) * gutter
         if avail_h <= 0 or sum_natural <= 0:
             continue
-        scale = avail_h / sum_natural
-        clamped = max(scale_min, min(scale, scale_max))
-        placed_h = sum_natural * clamped
-        # Coût : retouche de proportion (étirement) + blanc résiduel + débordement.
-        # Le débordement est lourdement pénalisé : aucune photo ne doit sortir.
-        crop_cost = 1.0 - min(clamped, 1.0 / clamped)
-        leftover = max(0.0, avail_h - placed_h) / rect.h
-        overflow = max(0.0, placed_h - avail_h) / rect.h
-        cost = crop_cost + 0.5 * leftover + 100.0 * overflow
+        # Échelle qui remplit exactement la hauteur, plafonnée en étirement haut
+        # mais jamais en réduction → la mosaïque ne dépasse jamais le rectangle.
+        scale = min(avail_h / sum_natural, scale_max)
+        placed_h = sum_natural * scale
+        crop_cost = 1.0 - min(scale, 1.0 / scale)  # retouche de proportion
+        leftover = max(0.0, avail_h - placed_h) / rect.h  # blanc résiduel
+        cost = crop_cost + 0.5 * leftover
         if best is None or cost < best[0]:
-            best = (cost, rows, natural, clamped)
+            best = (cost, rows, natural, scale)
 
     if best is None:  # garde-fou
         best = (0.0, [photos], [rect.h], 1.0)
