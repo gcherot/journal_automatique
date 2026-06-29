@@ -52,6 +52,14 @@ width_mm = 84.0
 show_page_number = true
 margin_bottom_mm = 8.0
 
+# Disposition des photos.
+[layout]
+# true  : les photos de même format ont la même taille (à uniform_tolerance près),
+#         pour ne mettre en avant aucun enfant. La page peut ne pas se remplir en bas.
+# false : mosaïque à tailles libres, remplissage maximal de la page.
+uniform_sizes = true
+uniform_tolerance = 0.15
+
 # Page de couverture : masthead en haut, bandeau de texte à gauche, photos à droite.
 [cover]
 # En-tête : école (gauche), classe (centre), période (droite).

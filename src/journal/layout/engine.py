@@ -18,7 +18,7 @@ import dataclasses
 from journal import textfit
 from journal.config import Config, PageConfig, ThemeConfig
 from journal.imaging.crop import compute_crop
-from journal.layout.justified import pack_justified
+from journal.layout.justified import place_photos
 from journal.models import (
     Activity,
     Cover,
@@ -54,6 +54,7 @@ def build_page_layout(
     activity: Activity,
     photos: list[PhotoInfo],
     config: Config,
+    uniform: bool | None = None,
 ) -> PageLayout:
     """Construit le :class:`~journal.models.PageLayout` d'une activité.
 
@@ -61,11 +62,13 @@ def build_page_layout(
         activity: Activité (en-tête, accroche, description, photos).
         photos: Photos analysées correspondantes.
         config: Configuration page + thème.
+        uniform: Force le mode tailles uniformes ; ``None`` = valeur de la config.
 
     Returns:
         Le :class:`~journal.models.PageLayout` prêt à rendre.
     """
     page = config.page
+    uniform = page.uniform_sizes if uniform is None else uniform
     texts, panels = _build_header(activity, page, config.theme)
     texts += _build_intro(activity, page)
 
@@ -73,7 +76,7 @@ def build_page_layout(
     # on estime sa hauteur pour que la mosaïque passe en pleine largeur juste après.
     text_bottom = _estimate_text_bottom(activity, page, config.theme)
     region = dataclasses.replace(page.photos, text_bottom_mm=text_bottom)
-    placed = pack_justified(photos, region)
+    placed = place_photos(photos, region, uniform, page.uniform_tolerance)
 
     return PageLayout(
         width_mm=page.width_mm,
@@ -81,7 +84,7 @@ def build_page_layout(
         texts=texts,
         photos=placed,
         panels=panels,
-        template_id="justified",
+        template_id="uniform" if uniform else "justified",
     )
 
 
@@ -210,6 +213,7 @@ def build_cover_layout(
     photos: list[PhotoInfo],
     config: Config,
     round_info: PhotoInfo | None = None,
+    uniform: bool | None = None,
 ) -> PageLayout:
     """Construit le :class:`~journal.models.PageLayout` de la page de couverture.
 
@@ -220,8 +224,10 @@ def build_cover_layout(
     Args:
         round_info: Analyse de l'avatar du bandeau (pour centrer le recadrage sur le
             visage), si une photo ronde est fournie.
+        uniform: Force le mode tailles uniformes ; ``None`` = valeur de la config.
     """
     page = config.page
+    uniform = page.uniform_sizes if uniform is None else uniform
     c = page.cover
 
     panels: list[Panel] = [Panel(rect_mm=c.band, color="cover_band")]
@@ -273,7 +279,7 @@ def build_cover_layout(
             )
         )
 
-    placed = pack_justified(photos, c.photos)
+    placed = place_photos(photos, c.photos, uniform, page.uniform_tolerance)
 
     # Logo de l'école (contenu, non rogné) en haut à gauche.
     if cover.logo:

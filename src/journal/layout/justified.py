@@ -21,12 +21,32 @@ from __future__ import annotations
 
 from journal.config import PhotoRegionConfig
 from journal.imaging.crop import compute_crop
-from journal.models import PhotoInfo, PlacedPhoto, Rect
+from journal.models import CropBox, PhotoInfo, PlacedPhoto, Rect
 
 #: Hauteur minimale (mm) du rectangle haut-droit pour qu'il accueille des photos.
 #: En deçà (texte court), on passe directement en pleine largeur — cela évite des
 #: photos étriquées ou trop recadrées dans une bande trop basse à droite du texte.
 _MIN_TOP_BLOCK_H = 45.0
+
+
+def place_photos(
+    photos: list[PhotoInfo],
+    region: PhotoRegionConfig,
+    uniform: bool = True,
+    tolerance: float = 0.15,
+) -> list[PlacedPhoto]:
+    """Place les photos selon le mode choisi.
+
+    Args:
+        uniform: Si vrai (défaut), toutes les photos ont une hauteur quasi identique
+            (à ``tolerance`` près) : deux photos de même format font la même taille,
+            sans recadrage. Sinon, mosaïque « justifiée » classique (tailles libres,
+            remplissage maximal de la page).
+        tolerance: Écart de taille relatif toléré en mode uniforme (0.15 = 15 %).
+    """
+    if uniform:
+        return pack_uniform(photos, region, tolerance)
+    return pack_justified(photos, region)
 
 
 def pack_justified(photos: list[PhotoInfo], region: PhotoRegionConfig) -> list[PlacedPhoto]:
@@ -178,3 +198,105 @@ def _partition(photos: list[PhotoInfo], rows_count: int) -> list[list[PhotoInfo]
         i, k = j, k - 1
     rows.reverse()
     return rows
+
+
+# --------------------------------------------------------------------------- #
+# Mode « tailles uniformes »
+# --------------------------------------------------------------------------- #
+def pack_uniform(
+    photos: list[PhotoInfo], region: PhotoRegionConfig, tolerance: float = 0.15
+) -> list[PlacedPhoto]:
+    """Place les photos avec une **hauteur quasi uniforme** (à ``tolerance`` près).
+
+    Toutes les hauteurs de rangées tiennent dans une bande ``[Hb, Hb·(1+tolerance)]``
+    de sorte que deux photos de même format ont la même taille à ``tolerance`` près.
+    Les photos **conservent leurs proportions** (aucun recadrage) ; les rangées
+    s'alignent bord à bord. La page peut ne pas être remplie jusqu'en bas (un peu de
+    blanc résiduel possible), ce qui est le prix de l'uniformité des tailles.
+
+    La hauteur de bande ``Hb`` est recherchée par dichotomie pour occuper au mieux la
+    hauteur de la zone sans la dépasser.
+    """
+    if not photos:
+        return []
+    # Pleine largeur uniquement : sous la colonne de texte si elle existe (sinon dès
+    # le haut, ex. couverture). Une largeur unique garantit des hauteurs uniformes ;
+    # la bande étroite à droite du texte n'est pas utilisée (un peu de blanc en haut).
+    start_y = (
+        region.text_bottom_mm
+        if region.text_right_mm > region.left_mm
+        else region.top_mm
+    )
+    avail_h = region.bottom_mm - start_y
+    if avail_h <= 0:
+        return []
+
+    lo, hi = 6.0, avail_h
+    best_rows: list[tuple[float, float, list[PhotoInfo], float]] | None = None
+    for _ in range(46):
+        band = (lo + hi) / 2.0
+        rows, total = _flow_uniform(photos, region, band, tolerance, start_y)
+        if total > avail_h:
+            hi = band
+        else:
+            lo = band
+            best_rows = rows
+    if best_rows is None:  # même la plus petite bande dépasse : on garde quand même
+        best_rows, _ = _flow_uniform(photos, region, lo, tolerance, start_y)
+
+    gutter = region.gutter_mm
+    placed: list[PlacedPhoto] = []
+    for x0, y, row, h in best_rows:
+        x = x0
+        for photo in row:
+            w = photo.ratio * h  # ratio conservé → aucun recadrage
+            placed.append(PlacedPhoto(path=photo.path, rect_mm=Rect(x, y, w, h), crop=CropBox()))
+            x += w + gutter
+    return placed
+
+
+def _flow_uniform(
+    photos: list[PhotoInfo],
+    region: PhotoRegionConfig,
+    band: float,
+    tolerance: float,
+    start_y: float,
+) -> tuple[list[tuple[float, float, list[PhotoInfo], float]], float]:
+    """Répartit les photos en rangées de hauteur dans ``[band, band·(1+tolerance)]``.
+
+    Pleine largeur, à partir de ``start_y``. Renvoie ``(x0, y, photos, hauteur)`` par
+    rangée et la hauteur totale occupée.
+    """
+    gutter = region.gutter_mm
+    band_hi = band * (1.0 + tolerance)
+    x0 = region.left_mm
+    avail = region.right_mm - region.left_mm
+    rows: list[tuple[float, float, list[PhotoInfo], float]] = []
+    y = start_y
+    i = 0
+    n = len(photos)
+
+    while i < n:
+        row: list[PhotoInfo] = []
+        while i < n:
+            if row:
+                sr = sum(p.ratio for p in row) + photos[i].ratio
+                jh_test = (avail - len(row) * gutter) / sr
+                if jh_test < band:
+                    break  # ajouter cette photo rendrait la rangée trop courte
+            row.append(photos[i])
+            i += 1
+            sr = sum(p.ratio for p in row)
+            jh = (avail - (len(row) - 1) * gutter) / sr
+            if jh <= band_hi:
+                break  # rangée pleine, dans la bande
+
+        sr = sum(p.ratio for p in row)
+        jh = (avail - (len(row) - 1) * gutter) / sr
+        # h ≤ jh garantit qu'on ne déborde jamais en largeur.
+        h = jh if jh < band else min(jh, band_hi)
+        rows.append((x0, y, row, h))
+        y += h + gutter
+
+    total = (y - gutter) - start_y if rows else 0.0
+    return rows, total

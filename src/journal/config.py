@@ -94,6 +94,8 @@ class PageConfig:
     photos: PhotoRegionConfig
     footer: FooterConfig
     cover: CoverConfig
+    uniform_sizes: bool  # photos de même format à taille égale (par défaut)
+    uniform_tolerance: float  # écart de taille toléré en mode uniforme (0.15 = 15 %)
 
 
 @dataclass(frozen=True)
@@ -176,6 +178,7 @@ def load_page_config(path: Path) -> PageConfig:
         margin_bottom_mm=f.get("margin_bottom_mm", 8.0),
     )
     cover = _parse_cover(data["cover"])
+    layout = data.get("layout", {})
     return PageConfig(
         width_mm=data["page"]["width_mm"],
         height_mm=data["page"]["height_mm"],
@@ -184,6 +187,8 @@ def load_page_config(path: Path) -> PageConfig:
         photos=photos,
         footer=footer,
         cover=cover,
+        uniform_sizes=layout.get("uniform_sizes", True),
+        uniform_tolerance=layout.get("uniform_tolerance", 0.15),
     )
 
 

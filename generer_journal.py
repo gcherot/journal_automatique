@@ -62,10 +62,16 @@ def main() -> int:
         _pause()
         return 1
 
+    # Tailles uniformes (oui par défaut) : photos de même format à taille égale.
+    rep = input("Photos de même taille (équité entre enfants) ? [O/n] : ").strip().lower()
+    uniform = not rep.startswith("n")
+
     out_path = dossier / OUTPUT_NAME
     print(f"\nGénération en cours depuis : {dossier}")
     try:
-        chemin = run(paths=[dossier], out_path=out_path, config_dir=ROOT / "config")
+        chemin = run(
+            paths=[dossier], out_path=out_path, config_dir=ROOT / "config", uniform=uniform
+        )
     except PermissionError:
         print(f"\n❌ Impossible d'écrire « {OUTPUT_NAME} ».")
         print(f"   Le fichier est probablement déjà ouvert dans un lecteur PDF :")
