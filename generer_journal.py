@@ -83,6 +83,7 @@ def main() -> int:
         return 1
 
     print(f"\n✅ PDF généré : {chemin}")
+    print(f"   PowerPoint éditable : {chemin.with_suffix('.pptx')}")
     _pause()
     return 0
 

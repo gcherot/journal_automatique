@@ -12,6 +12,7 @@ from journal.imaging.analyze import analyze_all
 from journal.layout.engine import build_cover_layout, build_page_layout
 from journal.models import Activity, Cover
 from journal.render.pdf import PdfRenderer
+from journal.render.pptx import PptxRenderer
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,6 +50,38 @@ def test_pdf_is_created(tmp_path) -> None:
     assert out.is_file()
     assert out.stat().st_size > 0
     assert out.read_bytes().startswith(b"%PDF")
+
+
+def test_pptx_matches_layout(tmp_path) -> None:
+    """Le .pptx contient une diapo par page, avec photos aux positions du layout."""
+    pptx = pytest.importorskip("pptx")
+    config = _config()
+    activity = _make_activity(tmp_path, 9)
+    photos = analyze_all(activity.photo_paths, detect_saliency=False)
+    layout = build_page_layout(activity, photos, config)
+
+    out = tmp_path / "out.pptx"
+    PptxRenderer(_theme(), footer=config.page.footer).render([layout], out)
+    assert out.is_file() and out.stat().st_size > 0
+
+    prs = pptx.Presentation(str(out))
+    assert len(prs.slides) == 1
+    slide = prs.slides[0]
+    pictures = [s for s in slide.shapes if s.shape_type == 13]  # PICTURE
+    assert len(pictures) == len(layout.photos)
+
+    # Les positions/tailles des images correspondent au layout (en mm).
+    emu = 36000.0
+    layout_rects = sorted(
+        (round(p.rect_mm.x, 1), round(p.rect_mm.y, 1)) for p in layout.photos
+    )
+    pptx_rects = sorted(
+        (round(s.left / emu, 1), round(s.top / emu, 1)) for s in pictures
+    )
+    assert layout_rects == pptx_rects
+
+    texts = " ".join(s.text_frame.text for s in slide.shapes if s.has_text_frame)
+    assert "Titre" in texts and "description" in texts
 
 
 def test_cover_page_is_unnumbered(tmp_path) -> None:

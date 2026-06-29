@@ -34,6 +34,7 @@ from journal.loader import (
 )
 from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
+from journal.render.pptx import PptxRenderer
 
 #: Racine du dépôt (……/src/journal/cli.py → remonte de 3 niveaux).
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -137,7 +138,16 @@ def run(
     renderer = PdfRenderer(
         config.theme, fonts_dir=_DEFAULT_FONTS, footer=config.page.footer
     )
-    return renderer.render(pages, out_path)
+    pdf_path = renderer.render(pages, out_path)
+
+    # En plus du PDF : un PowerPoint éditable (mêmes pages), à côté du PDF.
+    pptx_path = pdf_path.with_suffix(".pptx")
+    try:
+        PptxRenderer(config.theme, footer=config.page.footer).render(pages, pptx_path)
+    except ImportError as exc:
+        print(f"Avertissement : PowerPoint non généré ({exc}).", file=sys.stderr)
+
+    return pdf_path
 
 
 def main(argv: list[str] | None = None) -> int:

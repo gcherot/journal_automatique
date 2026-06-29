@@ -24,7 +24,8 @@ un dossier de photos), le programme produit **une page A4** au rendu « fait mai
   nombre quelconque** de photos.
 - Représentation intermédiaire **`PageLayout`** (JSON) : contrat entre le moteur de
   layout et le rendu, ce qui permet de brancher plusieurs exports.
-- Rendu PDF via **ReportLab** ; export **PPTX** éditable prévu via `python-pptx`.
+- Rendu **PDF** (ReportLab) **et PowerPoint éditable** `.pptx` (python-pptx),
+  générés ensemble à partir du même `PageLayout`.
 - Thème propre au journal (identité indépendante).
 
 ## Structure d'une page
@@ -77,8 +78,10 @@ votre système :
 - **Windows** : `generer_journal.bat`.
 
 Il **demande le dossier du journal** (par défaut `examples`, tapez un autre chemin
-pour vos propres dossiers) et crée le PDF **dans ce même dossier**, sous le nom
-`journal.pdf` (ex. `examples/journal.pdf`).
+pour vos propres dossiers) et crée, **dans ce même dossier**, deux fichiers :
+- `journal.pdf` — le journal prêt à imprimer ;
+- `journal.pptx` — la **version PowerPoint éditable** (mêmes pages), pour déplacer
+  ou ajuster les photos et les textes à la main si besoin.
 
 Équivalent en ligne de commande :
 
@@ -165,8 +168,7 @@ sur les visages détectés (OpenCV, optionnel).
 
 Pistes de raffinement :
 - carte de saillance générale en complément des visages ;
-- variantes de composition (photo « vedette » mise en avant, légendes) ;
-- export **PPTX** éditable (contrat `PageLayout` déjà commun au PDF).
+- variantes de composition (photo « vedette » mise en avant, légendes).
 
-OpenCV et python-pptx sont **optionnels** : en leur absence, la saillance retombe
-sur un centrage géométrique et l'export PPTX est simplement indisponible.
+OpenCV est **optionnel** : en son absence, la saillance retombe sur un centrage
+géométrique.
