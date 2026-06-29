@@ -12,9 +12,9 @@ préfixez par ``01_``, ``02_``… pour imposer l'ordre).
 
 from __future__ import annotations
 
-import tomllib
 from pathlib import Path
 
+from journal.config import read_toml
 from journal.models import Activity, Cover
 
 #: Nom du fichier descriptif d'une activité.
@@ -92,8 +92,7 @@ def load_cover(cover_dir: Path) -> Cover:
     if not toml_path.is_file():
         raise FileNotFoundError(f"Fichier de couverture introuvable : {toml_path}")
 
-    with open(toml_path, "rb") as fh:
-        data = tomllib.load(fh)
+    data = read_toml(toml_path)
 
     title = str(data.get("titre", "")).strip()
     if not title:
@@ -154,8 +153,7 @@ def load_activity(activity_dir: Path) -> Activity:
     if not toml_path.is_file():
         raise FileNotFoundError(f"Fichier d'activité introuvable : {toml_path}")
 
-    with open(toml_path, "rb") as fh:
-        data = tomllib.load(fh)
+    data = read_toml(toml_path)
 
     title = str(data.get("titre", "")).strip()
     if not title:

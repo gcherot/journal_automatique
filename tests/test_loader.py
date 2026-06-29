@@ -62,6 +62,21 @@ def test_missing_dir_raises(tmp_path) -> None:
         find_activity_dirs(tmp_path / "nope")
 
 
+def test_malformed_toml_error_names_the_file(tmp_path) -> None:
+    """Une erreur de syntaxe TOML mentionne le chemin du fichier fautif."""
+    directory = tmp_path / "act"
+    (directory / "photos").mkdir(parents=True)
+    Image.new("RGB", (800, 600), (1, 2, 3)).save(directory / "photos" / "p.jpg")
+    # Retour à la ligne non échappé dans une chaîne mono-ligne → erreur de syntaxe.
+    (directory / "activite.toml").write_text('titre = "ligne\nsuite"\n', encoding="utf-8")
+
+    with pytest.raises(ValueError) as excinfo:
+        load_activity(directory)
+    message = str(excinfo.value)
+    assert "activite.toml" in message
+    assert str(directory) in message
+
+
 def _make_cover_dir(directory: Path) -> Path:
     photos = directory / "photos"
     photos.mkdir(parents=True)

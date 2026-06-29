@@ -122,14 +122,26 @@ class Config:
     theme: ThemeConfig
 
 
-def _read_toml(path: Path) -> dict:
-    with open(path, "rb") as fh:
-        return tomllib.load(fh)
+def read_toml(path: Path) -> dict:
+    """Lit un fichier TOML en signalant clairement le fichier en cas d'erreur.
+
+    Raises:
+        FileNotFoundError: Si le fichier n'existe pas.
+        ValueError: Si le fichier contient une erreur de syntaxe TOML ; le message
+            précise le chemin du fichier fautif (et la ligne/colonne).
+    """
+    try:
+        with open(path, "rb") as fh:
+            return tomllib.load(fh)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(
+            f"Erreur de syntaxe dans le fichier :\n  {path}\n  → {exc}"
+        ) from exc
 
 
 def load_page_config(path: Path) -> PageConfig:
     """Charge ``page.toml`` et renvoie un :class:`PageConfig`."""
-    data = _read_toml(path)
+    data = read_toml(path)
     h = data["header"]
     header = HeaderConfig(
         box=Rect(h["box_x_mm"], h["box_y_mm"], h["box_w_mm"], h["box_h_mm"]),
@@ -213,7 +225,7 @@ def _parse_cover(c: dict) -> CoverConfig:
 
 def load_theme_config(path: Path) -> ThemeConfig:
     """Charge ``theme.toml`` et renvoie un :class:`ThemeConfig`."""
-    data = _read_toml(path)
+    data = read_toml(path)
     fonts = data["fonts"]
     photo = data.get("photo", {})
     header = data.get("header", {})
