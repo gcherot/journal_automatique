@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from journal.loader import find_activity_dirs, find_cover_dir, load_activity, load_cover
+from journal.loader import (
+    find_activity_dirs,
+    find_cover_dir,
+    inherit_header,
+    load_activity,
+    load_cover,
+)
+from journal.models import Activity
 
 
 def _make_activity_dir(directory: Path, title: str = "Titre", n_photos: int = 3) -> Path:
@@ -78,6 +85,25 @@ def test_find_cover_dir_in_parent(tmp_path) -> None:
 def test_find_cover_dir_none_when_absent(tmp_path) -> None:
     _make_activity_dir(tmp_path / "01_act")
     assert find_cover_dir(tmp_path) is None
+
+
+def _activity(classe: str = "", periode: str = "") -> Activity:
+    return Activity(
+        title="T", description="D", photo_paths=[], source_dir=Path("."),
+        classe=classe, periode=periode,
+    )
+
+
+def test_inherit_header_fills_empty_fields() -> None:
+    act = inherit_header(_activity(), classe="TPS PS", periode="Mars avril")
+    assert act.classe == "TPS PS"
+    assert act.periode == "Mars avril"
+
+
+def test_inherit_header_keeps_own_values() -> None:
+    act = inherit_header(_activity(classe="GS", periode="Mai"), classe="TPS", periode="Mars")
+    assert act.classe == "GS"  # la valeur propre à l'activité reste prioritaire
+    assert act.periode == "Mai"
 
 
 def test_load_cover_reads_fields(tmp_path) -> None:

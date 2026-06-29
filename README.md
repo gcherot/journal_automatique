@@ -151,6 +151,11 @@ Tous les champs de l'en-tête d'activité (`domaine`, `competences`, `classe`,
 simplement omis. La numérotation des pages se règle dans `config/page.toml`
 (section `[footer]`).
 
+**Héritage couverture → activités** : si une activité ne précise pas `classe` ou
+`periode`, elle **reprend automatiquement** celles de la couverture. Inutile donc de
+les répéter dans chaque `activite.toml` ; renseignez-les une fois dans
+`couverture.toml`. Une valeur écrite dans une activité reste prioritaire.
+
 ## État
 
 ✅ **Version fonctionnelle de bout en bout** : `loader → imaging → layout →

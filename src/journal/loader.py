@@ -49,6 +49,20 @@ def find_activity_dirs(path: Path) -> list[Path]:
     )
 
 
+def inherit_header(activity: Activity, classe: str = "", periode: str = "") -> Activity:
+    """Complète ``classe`` / ``periode`` de l'activité depuis la couverture.
+
+    Une valeur propre à l'activité reste prioritaire ; seuls les champs vides sont
+    remplis avec les valeurs héritées (typiquement celles de la couverture). Évite
+    de répéter la classe et la période dans chaque ``activite.toml``.
+    """
+    if not activity.classe:
+        activity.classe = classe
+    if not activity.periode:
+        activity.periode = periode
+    return activity
+
+
 def find_cover_dir(path: Path) -> Path | None:
     """Renvoie le dossier de couverture sous ``path``, ou ``None`` s'il n'y en a pas.
 

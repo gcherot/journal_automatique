@@ -25,7 +25,13 @@ from pathlib import Path
 from journal.config import load_config
 from journal.imaging.analyze import analyze_all
 from journal.layout.engine import build_cover_layout, build_page_layout
-from journal.loader import find_activity_dirs, find_cover_dir, load_activity, load_cover
+from journal.loader import (
+    find_activity_dirs,
+    find_cover_dir,
+    inherit_header,
+    load_activity,
+    load_cover,
+)
 from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
 
@@ -113,14 +119,18 @@ def run(
         raise ValueError("Aucune activité trouvée (fichier activite.toml manquant).")
 
     pages: list[PageLayout] = []
+    # Valeurs héritées par les activités (classe / période de la couverture).
+    default_classe = default_periode = ""
     if cover_dir is not None:
         cover = load_cover(cover_dir)
+        default_classe, default_periode = cover.classe, cover.periode
         cover_photos = analyze_all(cover.photo_paths)
         round_info = analyze_all([cover.round_photo])[0] if cover.round_photo else None
         pages.append(build_cover_layout(cover, cover_photos, config, round_info))
 
     for activity_dir in activity_dirs:
         activity = load_activity(activity_dir)
+        inherit_header(activity, classe=default_classe, periode=default_periode)
         photos = analyze_all(activity.photo_paths)
         pages.append(build_page_layout(activity, photos, config))
 

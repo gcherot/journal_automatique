@@ -3,8 +3,11 @@
 # En-tête (tout est optionnel : un champ vide est simplement omis).
 domaine = "Explorer le monde."
 competences = "Construire des savoirs et savoir-faire. Explorer la matière, utiliser et manipuler des objets."
-classe = "Classe de TPS PS"
-periode = "Mars avril 2026"
+
+# « classe » et « periode » sont HÉRITÉS de la couverture (couverture.toml) :
+# inutile de les répéter ici. Décommentez pour forcer une valeur propre à l'activité.
+# classe = "Classe de TPS PS"
+# periode = "Mars avril 2026"
 
 # Accroche (affichée en gras en tête de la colonne de texte).
 titre = "Jeudi 2 avril, la ludothèque de Pleurtuit nous a, à nouveau, proposé des jeux à partager."
