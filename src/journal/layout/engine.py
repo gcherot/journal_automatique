@@ -14,8 +14,8 @@ Produit un :class:`~journal.models.PageLayout` (contrat de rendu).
 from __future__ import annotations
 
 import dataclasses
-import math
 
+from journal import textfit
 from journal.config import Config, PageConfig, ThemeConfig
 from journal.imaging.crop import compute_crop
 from journal.layout.justified import pack_justified
@@ -31,10 +31,23 @@ from journal.models import (
     TextBlock,
 )
 
-#: Interligne utilisé pour estimer la hauteur de la colonne de texte (≈ rendu).
-_LEADING = 1.3
 #: Marge (mm) ajoutée sous le texte avant que les photos passent en pleine largeur.
-_TEXT_BOTTOM_MARGIN_MM = 6.0
+_TEXT_BOTTOM_MARGIN_MM = 4.0
+#: Marge (mm) sous le dernier texte de l'encadré d'en-tête (hauteur variable).
+_HEADER_BOX_PADDING_MM = 4.0
+#: Polices intégrées de repli (en l'absence de TTF body/title) — mesure du texte.
+_FONT_BOLD = "Helvetica-Bold"
+_FONT_BODY = "Helvetica"
+
+
+def _role_font(role: str) -> str:
+    """Police (intégrée) utilisée pour mesurer un rôle de texte d'activité."""
+    return _FONT_BOLD if role in ("domaine", "title") else _FONT_BODY
+
+
+def _text_height(text: str, role: str, size_pt: float, width_mm: float) -> float:
+    """Hauteur (mm) d'un bloc de texte, mesurée comme au rendu."""
+    return textfit.text_height_mm(text, _role_font(role), size_pt, width_mm)
 
 
 def build_page_layout(
@@ -53,7 +66,7 @@ def build_page_layout(
         Le :class:`~journal.models.PageLayout` prêt à rendre.
     """
     page = config.page
-    texts, panels = _build_header(activity, page)
+    texts, panels = _build_header(activity, page, config.theme)
     texts += _build_intro(activity, page)
 
     # La colonne de texte « repousse » les photos à droite tant qu'elle dure :
@@ -73,20 +86,18 @@ def build_page_layout(
 
 
 def _estimate_text_bottom(activity: Activity, page: PageConfig, theme: ThemeConfig) -> float:
-    """Estime l'ordonnée (mm) de fin de la colonne de texte (accroche + description).
+    """Ordonnée (mm) de fin de la colonne de texte (accroche + description).
 
-    Approximation indépendante du moteur de rendu : on évalue le nombre de lignes à
-    partir d'une largeur de caractère moyenne (~0,52 × taille de police). La valeur
-    est bornée entre une hauteur minimale et la limite configurée, et reste sûre
-    grâce à une marge sous le texte.
+    La hauteur est mesurée comme au rendu (mêmes polices et largeur), de sorte que
+    l'espace sous le texte ne dépende que de la marge ``_TEXT_BOTTOM_MARGIN_MM``.
     """
     col = page.intro
     y = col.y
     if activity.title:
-        y += _estimate_block_height(activity.title, col.w, theme.size("lead"))
+        y += _text_height(activity.title, "title", theme.size("lead"), col.w)
         y += 2.0  # petit écart accroche → description
     if activity.description:
-        y += _estimate_block_height(activity.description, col.w, theme.size("body"))
+        y += _text_height(activity.description, "description", theme.size("body"), col.w)
     y += _TEXT_BOTTOM_MARGIN_MM
 
     lo = page.photos.top_mm + 20.0
@@ -94,32 +105,21 @@ def _estimate_text_bottom(activity: Activity, page: PageConfig, theme: ThemeConf
     return max(lo, min(y, hi))
 
 
-def _estimate_block_height(text: str, width_mm: float, size_pt: float) -> float:
-    """Hauteur (mm) approximative d'un paragraphe une fois renvoyé à la ligne."""
-    char_w_mm = size_pt * 0.52 / 2.834646  # pt → mm
-    chars_per_line = max(1, int(width_mm / char_w_mm))
-    line_mm = size_pt * _LEADING / 2.834646
+def _build_header(
+    activity: Activity, page: PageConfig, theme: ThemeConfig
+) -> tuple[list[TextBlock], list[Panel]]:
+    """Construit les blocs de l'en-tête et l'encadré de fond éventuel.
 
-    lines = 0.0
-    for paragraph in text.splitlines():
-        stripped = paragraph.strip()
-        if not stripped:
-            lines += 0.6  # ligne vide (espacement de paragraphe)
-            continue
-        lines += math.ceil(len(stripped) / chars_per_line)
-    return lines * line_mm
-
-
-def _build_header(activity: Activity, page: PageConfig) -> tuple[list[TextBlock], list[Panel]]:
-    """Construit les blocs de l'en-tête et l'encadré de fond éventuel."""
+    L'encadré (domaine + compétences) a une **hauteur variable** : il épouse la
+    hauteur réelle du texte des compétences au lieu d'une hauteur fixe.
+    """
     h = page.header
     texts: list[TextBlock] = []
     panels: list[Panel] = []
 
     if activity.domaine or activity.competences:
-        panels.append(
-            Panel(rect_mm=h.box, color="header_box", radius_mm=3.0, border=True)
-        )
+        box = _fit_header_box(activity, page, theme)
+        panels.append(Panel(rect_mm=box, color="header_box", radius_mm=3.0, border=True))
     if activity.domaine:
         texts.append(
             TextBlock(
@@ -156,6 +156,30 @@ def _build_header(activity: Activity, page: PageConfig) -> tuple[list[TextBlock]
             )
         )
     return texts, panels
+
+
+def _fit_header_box(activity: Activity, page: PageConfig, theme: ThemeConfig) -> Rect:
+    """Encadré d'en-tête à hauteur variable, ajustée au texte des compétences."""
+    h = page.header
+    bottom = h.box.y
+    if activity.domaine:
+        bottom = max(
+            bottom,
+            h.domaine_y_mm
+            + _text_height(activity.domaine, "domaine", theme.size("domaine"), h.domaine_w_mm),
+        )
+    if activity.competences:
+        bottom = max(
+            bottom,
+            h.competences_y_mm
+            + _text_height(
+                activity.competences, "competences", theme.size("competences"), h.competences_w_mm
+            ),
+        )
+    bottom += _HEADER_BOX_PADDING_MM
+    # Ne pas empiéter sur la colonne de texte qui démarre juste en dessous.
+    bottom = min(bottom, page.intro.y - 2.0)
+    return Rect(h.box.x, h.box.y, h.box.w, max(0.0, bottom - h.box.y))
 
 
 def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:

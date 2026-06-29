@@ -22,6 +22,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from journal import textfit
 from journal.config import FooterConfig, ThemeConfig
 from journal.models import PageLayout, Panel, PlacedPhoto, TextBlock
 from journal.render.base import Renderer
@@ -188,7 +189,7 @@ class PdfRenderer(Renderer):
 
         width_pt = block.rect_mm.w * mm if block.rect_mm.w > 0 else None
         lines = (
-            _wrap_text(block.text, font, size, width_pt) if width_pt else [block.text]
+            textfit.wrap_text(block.text, font, size, width_pt) if width_pt else [block.text]
         )
 
         x_pt = block.rect_mm.x * mm
@@ -292,23 +293,3 @@ class PdfRenderer(Renderer):
                 except Exception:
                     return None
         return None
-
-
-def _wrap_text(text: str, font: str, size: float, max_width: float) -> list[str]:
-    """Découpe ``text`` en lignes tenant dans ``max_width`` (points), par mots."""
-    lines: list[str] = []
-    for paragraph in text.splitlines() or [text]:
-        words = paragraph.split()
-        if not words:
-            lines.append("")
-            continue
-        current = words[0]
-        for word in words[1:]:
-            trial = f"{current} {word}"
-            if pdfmetrics.stringWidth(trial, font, size) <= max_width:
-                current = trial
-            else:
-                lines.append(current)
-                current = word
-        lines.append(current)
-    return lines
