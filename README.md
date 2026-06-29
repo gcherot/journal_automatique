@@ -58,22 +58,6 @@ render.pdf      → dessine le PageLayout avec ReportLab          → journal.pd
 - Objectifs : usage optimal de l'espace, tailles harmonieuses, alignements réguliers,
   marges homogènes, aspect professionnel.
 
-### Tailles uniformes (par défaut)
-
-Pour des photos d'enfants, **aucun ne doit être mis en avant** : par défaut, les
-photos **de même format ont la même taille** (à **15 %** près), sans recadrage. La
-page peut alors ne pas se remplir complètement (un peu de blanc en bas) — c'est le
-prix de l'équité.
-
-Pour revenir à la mosaïque à **tailles libres** (remplissage maximal) :
-
-```bash
-journal mon_journal/ --tailles-variables --out journal.pdf
-```
-
-Le double-clic le demande aussi (« Photos de même taille ? »). Le défaut se règle
-dans `config/page.toml`, section `[layout]` (`uniform_sizes`, `uniform_tolerance`).
-
 ## Installation
 
 ```bash

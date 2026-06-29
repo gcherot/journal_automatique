@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from journal.layout.justified import pack_justified, pack_uniform, place_photos
+from journal.layout.justified import pack_justified
 
 from tests.conftest import make_photos
 
@@ -58,44 +58,6 @@ def _overlap(a, b, tol: float = 0.3) -> bool:
     ix = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
     iy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
     return ix > tol and iy > tol
-
-
-def test_uniform_same_format_within_tolerance(photo_region) -> None:
-    """En mode uniforme, les photos de même format ont la même taille à 15 % près."""
-    specs = [(1600, 900), (1500, 1000), (1800, 1000), (1200, 800), (1700, 950)] * 2
-    photos = make_photos(specs)  # toutes paysage, ratios variés
-    placed = pack_uniform(photos, photo_region, 0.15)
-    heights = [p.rect_mm.h for p in placed]
-    assert max(heights) / min(heights) <= 1.15 + 1e-6
-    # Aucune photo n'est recadrée en mode uniforme (proportions conservées).
-    assert all(p.crop.removed_ratio() < 1e-9 for p in placed)
-
-
-def test_uniform_no_overlap_or_overflow(photo_region) -> None:
-    import dataclasses
-
-    shapes = [(1600, 900), (900, 1600), (1200, 1200), (1500, 1000)]
-    for text_bottom in range(55, 200, 11):
-        for n in range(5, 16):
-            photos = make_photos([shapes[(i * 5) % len(shapes)] for i in range(n)])
-            region = dataclasses.replace(photo_region, text_bottom_mm=float(text_bottom))
-            placed = pack_uniform(photos, region, 0.15)
-            for i, a in enumerate(placed):
-                assert a.rect_mm.x + a.rect_mm.w <= region.right_mm + 0.3
-                assert a.rect_mm.y + a.rect_mm.h <= region.bottom_mm + 0.3
-                for b in placed[i + 1 :]:
-                    assert not _overlap(a.rect_mm, b.rect_mm)
-
-
-def test_place_photos_dispatch(photo_region) -> None:
-    """place_photos route vers le mode uniforme ou libre selon le drapeau."""
-    photos = make_photos([(1600, 900), (900, 1600), (1200, 1200)] * 3)
-    uni = place_photos(photos, photo_region, uniform=True)
-    libre = place_photos(photos, photo_region, uniform=False)
-    assert len(uni) == len(libre) == len(photos)
-    # Uniforme : hauteurs de même format resserrées ; libre : pas de garantie.
-    h_uni = [p.rect_mm.h for p in uni]
-    assert max(h_uni) / min(h_uni) <= 1.15 + 1e-6
 
 
 def test_no_overlap_or_overflow_across_configs(photo_region) -> None:

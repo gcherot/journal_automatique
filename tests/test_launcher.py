@@ -32,8 +32,8 @@ def test_cli_main_reports_locked_file(monkeypatch, capsys, tmp_path) -> None:
 def test_launcher_reports_locked_file(monkeypatch, capsys, tmp_path) -> None:
     """Le lanceur double-clic affiche un message clair (pas de plantage muet)."""
     monkeypatch.setattr(cli, "run", _raise_permission)
-    # Saisies successives : dossier ; tailles uniformes (O) ; pause finale.
-    answers = iter([str(tmp_path), "o", ""])
+    # 1re saisie : le dossier ; 2e : la pause finale (« Entrée pour fermer »).
+    answers = iter([str(tmp_path), ""])
     monkeypatch.setattr(builtins, "input", lambda *_a, **_k: next(answers))
 
     rc = generer_journal.main()

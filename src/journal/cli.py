@@ -77,17 +77,6 @@ def build_parser() -> argparse.ArgumentParser:
             "automatiquement (dossier contenant couverture.toml)."
         ),
     )
-    parser.add_argument(
-        "--tailles-variables",
-        dest="uniform",
-        action="store_false",
-        default=None,
-        help=(
-            "Désactive l'uniformisation des tailles : revient à la mosaïque à tailles "
-            "libres (remplissage maximal). Par défaut, les photos de même format ont "
-            "la même taille."
-        ),
-    )
     return parser
 
 
@@ -96,7 +85,6 @@ def run(
     out_path: Path,
     config_dir: Path,
     cover_path: Path | None = None,
-    uniform: bool | None = None,
 ) -> Path:
     """Exécute le pipeline pour une ou plusieurs activités et écrit le journal PDF.
 
@@ -105,7 +93,6 @@ def run(
         out_path: Chemin du PDF de sortie.
         config_dir: Dossier de configuration (``page.toml``, ``theme.toml``).
         cover_path: Dossier de couverture explicite ; sinon détection automatique.
-        uniform: Force le mode tailles uniformes ; ``None`` = valeur de la config.
 
     Returns:
         Le chemin du PDF généré.
@@ -139,13 +126,13 @@ def run(
         default_classe, default_periode = cover.classe, cover.periode
         cover_photos = analyze_all(cover.photo_paths)
         round_info = analyze_all([cover.round_photo])[0] if cover.round_photo else None
-        pages.append(build_cover_layout(cover, cover_photos, config, round_info, uniform))
+        pages.append(build_cover_layout(cover, cover_photos, config, round_info))
 
     for activity_dir in activity_dirs:
         activity = load_activity(activity_dir)
         inherit_header(activity, classe=default_classe, periode=default_periode)
         photos = analyze_all(activity.photo_paths)
-        pages.append(build_page_layout(activity, photos, config, uniform))
+        pages.append(build_page_layout(activity, photos, config))
 
     renderer = PdfRenderer(
         config.theme, fonts_dir=_DEFAULT_FONTS, footer=config.page.footer
@@ -162,7 +149,6 @@ def main(argv: list[str] | None = None) -> int:
             out_path=args.out,
             config_dir=args.config,
             cover_path=args.cover,
-            uniform=args.uniform,
         )
     except PermissionError:
         print(
