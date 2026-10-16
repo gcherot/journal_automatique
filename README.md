@@ -6,6 +6,38 @@ L'objectif est de supprimer la mise en page manuelle tout en conservant un rendu
 esthétique et homogène : pour chaque activité (un titre, une courte description et
 un dossier de photos), le programme produit **une page A4** au rendu « fait main ».
 
+## Démarrage rapide (utilisateur)
+
+1. **Une seule fois** : installer Python 3.11 ou plus récent depuis
+   [python.org](https://www.python.org/downloads/) (sous Windows, cocher
+   « Add python.exe to PATH »).
+2. Ranger les photos et les textes : un dossier par activité (voir
+   [Organisation des dossiers](#en-ligne-de-commande-avancé)).
+3. **Double-cliquer** sur le lanceur :
+   - Mac : `Generer_journal.command` (la toute première fois : clic droit ▸ Ouvrir) ;
+   - Windows : `generer_journal.bat`.
+
+   Au premier lancement, il installe tout seul ce qu'il faut (quelques minutes,
+   connexion Internet nécessaire). Une fenêtre demande ensuite le dossier du
+   journal ; le dernier dossier utilisé est proposé par défaut.
+4. Le dossier s'ouvre à la fin avec :
+   - `journal.pdf` — prêt à imprimer ;
+   - `journal.pptx` — la même chose en PowerPoint, pour retoucher à la main.
+
+### Les photos
+
+- **Toutes les photos du dossier sont utilisées**, aucune n'est oubliée.
+- Elles sont rangées dans l'**ordre chronologique** (date de prise de vue
+  enregistrée par la tablette). Pour revenir à l'ordre des noms de fichiers :
+  `ordre = "nom"` dans `config/page.toml`.
+- Elles ne sont **jamais déformées**. Pour remplir joliment la page, elles peuvent
+  être légèrement recadrées (15 % de la surface au plus) : le programme évite de
+  couper les têtes (détection des visages, et à défaut il rogne plutôt le bas de la
+  photo) et garde le contenu (le livre, le dessin…) plutôt que le fond.
+- Un recadrage ne convient pas ? Dans `journal.pptx`, double-cliquez la photo puis
+  utilisez **Rogner** : la photo entière est conservée, on peut déplacer le cadrage.
+- Formats acceptés : JPEG, PNG, WebP, HEIC (iPad / iPhone).
+
 ## Principe
 
 - **Entrée** : un dossier par activité contenant `activite.toml` (titre + description)
@@ -43,51 +75,37 @@ Reproduit la maquette du journal :
 ```
 loader          → Activity { domaine, compétences, classe, période,
                              accroche, description, [chemins photos] }
-imaging         → pour chaque photo : ratio, orientation, EXIF, zone importante
-layout.justified→ mosaïque justifiée (rangées de hauteur égale, bord à bord),
-                  étirement borné par le budget de recadrage (≤ 15 %)
+imaging         → pour chaque photo : ratio, orientation, date EXIF, têtes,
+                  profil de contenu ; tri chronologique
+layout.justified→ mosaïque justifiée (rangées de hauteur égale, bord à bord) ;
+                  le ratio de chaque case = ratio de la photo recadrée (≤ 15 %)
 layout.engine   → en-tête + colonne de texte + mosaïque        → PageLayout (JSON)
+render.images   → orientation, recadrage, réduction à 300 dpi (commun aux rendus)
 render.pdf      → dessine le PageLayout avec ReportLab          → journal.pdf
+render.pptx     → même PageLayout, objets déplaçables           → journal.pptx
 ```
 
 ## Contraintes de composition
 
 - Détection automatique de l'orientation (portrait, paysage, carré).
-- Les photos **conservent leurs proportions** ; recadrage léger seulement si besoin,
-  **≤ 15 % de la surface**, centré pour éviter les éléments importants (visages).
-- L'ordre des photos peut être modifié pour améliorer la composition.
+- Les photos **conservent leurs proportions** : chaque case de la mosaïque a
+  exactement le ratio de la photo recadrée ; recadrage léger seulement si besoin,
+  **≤ 15 % de la surface**, placé pour garder les têtes et le contenu.
+- Les photos suivent l'ordre chronologique (lecture gauche → droite, haut → bas).
 - Objectifs : usage optimal de l'espace, tailles harmonieuses, alignements réguliers,
   marges homogènes, aspect professionnel.
 
-## Installation
+## Installation (développeurs)
+
+Les lanceurs s'en chargent automatiquement. À la main :
 
 ```bash
-pip install -e .            # base (Pillow + ReportLab)
-pip install -e ".[faces]"   # + détection de visages (OpenCV, optionnel)
-pip install -e ".[dev]"     # + outils de test
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .            # tout le nécessaire (PDF, PowerPoint, visages, HEIC)
+pip install -e ".[dev]"     # + outils de test : python -m pytest
 ```
 
 ## Utilisation
-
-### Le plus simple : double-clic
-
-Après l'installation (voir plus bas), double-cliquez sur le lanceur correspondant à
-votre système :
-
-- **macOS** : `Generer_journal.command` (la première fois : clic droit ▸ Ouvrir) ;
-- **Windows** : `generer_journal.bat`.
-
-Il **demande le dossier du journal** (par défaut `examples`, tapez un autre chemin
-pour vos propres dossiers) et crée, **dans ce même dossier**, deux fichiers :
-- `journal.pdf` — le journal prêt à imprimer ;
-- `journal.pptx` — la **version PowerPoint éditable** (mêmes pages), pour déplacer
-  ou ajuster les photos et les textes à la main si besoin.
-
-Équivalent en ligne de commande :
-
-```bash
-python generer_journal.py
-```
 
 ### En ligne de commande (avancé)
 
@@ -161,14 +179,9 @@ les répéter dans chaque `activite.toml` ; renseignez-les une fois dans
 
 ## État
 
-✅ **Version fonctionnelle de bout en bout** : `loader → imaging → layout →
-render.pdf` produit une page A4 imprimable au style de la maquette (en-tête, texte à
-gauche, mosaïque justifiée). Photos sans déformation, recadrage borné à 15 % centré
-sur les visages détectés (OpenCV, optionnel).
+✅ Version fonctionnelle de bout en bout (`loader → imaging → layout → render`).
 
-Pistes de raffinement :
-- carte de saillance générale en complément des visages ;
-- variantes de composition (photo « vedette » mise en avant, légendes).
-
-OpenCV est **optionnel** : en son absence, la saillance retombe sur un centrage
-géométrique.
+Pistes pour la suite :
+- application `.exe` avec une petite interface (boutons pour ajouter photos et
+  textes, sans manipuler les dossiers) ;
+- variantes de composition (photo « vedette », légendes).
