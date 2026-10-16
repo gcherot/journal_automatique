@@ -1,0 +1,86 @@
+# Construit l'application Windows « Journal de classe.exe » sur une machine Windows
+# de GitHub, la vérifie, puis la met à disposition au téléchargement.
+#
+# - À chaque envoi (push) : l'exe est téléchargeable depuis l'onglet « Actions »
+#   du dépôt ▸ dernière exécution ▸ section « Artifacts ».
+# - Pour une version officielle : créer une étiquette (tag) « v1.0 », « v1.1 »…
+#   l'exe est alors joint à une page « Releases », lien stable à partager.
+# - Lancement manuel possible : onglet Actions ▸ « Application Windows » ▸ Run.
+
+name: Application Windows
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # nécessaire pour publier une « Release » sur les étiquettes v*
+
+jobs:
+  construire:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pyinstaller
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Construire l'exe
+        run: pyinstaller packaging/journal.spec --noconfirm
+
+      - name: Vérifier l'exe (génération sans fenêtre)
+        shell: pwsh
+        run: |
+          $exe = "dist\Journal de classe.exe"
+          Copy-Item -Recurse examples "$env:RUNNER_TEMP\essai"
+          $p = Start-Process -FilePath $exe -ArgumentList "--generer", "`"$env:RUNNER_TEMP\essai`"" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\essai\generation.log"
+          if ($p.ExitCode -ne 0) { throw "La génération a échoué (code $($p.ExitCode))" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\essai\journal.pdf")) { throw "PDF absent" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\essai\journal.pptx")) { throw "PowerPoint absent" }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\essai\generation.log" -Pattern "visages : oui" -Quiet)) {
+            throw "La détection des visages ne fonctionne pas dans l'exe"
+          }
+
+      - name: Vérifier l'exe (la fenêtre s'ouvre et reste ouverte)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Journal de classe.exe" -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { throw "L'application s'est fermée au démarrage (code $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "Fenêtre ouverte correctement."
+
+      - name: Préparer le téléchargement
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force livraison | Out-Null
+          Copy-Item "dist\Journal de classe.exe" livraison\
+          Copy-Item packaging\LISEZ-MOI.txt livraison\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Journal-de-classe-Windows
+          path: livraison/
+          retention-days: 90
+
+      - name: Publier la version (étiquettes v* seulement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            livraison/Journal de classe.exe
+            livraison/LISEZ-MOI.txt

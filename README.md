@@ -6,7 +6,20 @@ L'objectif est de supprimer la mise en page manuelle tout en conservant un rendu
 esthétique et homogène : pour chaque activité (un titre, une courte description et
 un dossier de photos), le programme produit **une page A4** au rendu « fait main ».
 
-## Démarrage rapide (utilisateur)
+## Application Windows (le plus simple)
+
+Télécharger **`Journal de classe.exe`** (onglet *Releases* du dépôt, ou onglet
+*Actions* ▸ dernière exécution ▸ *Artifacts*), puis double-cliquer dessus : aucune
+installation, pas besoin de Python. Une fenêtre permet de créer le journal, de
+saisir les textes, d'ajouter les photos et de générer le PDF et le PowerPoint.
+Mode d'emploi : [`packaging/LISEZ-MOI.txt`](packaging/LISEZ-MOI.txt).
+
+La même fenêtre se lance depuis les sources avec `python -m journal.gui`.
+L'exe est construit automatiquement par GitHub sous Windows
+(`.github/workflows/application-windows.yml`) ; à la main :
+`pyinstaller packaging/journal.spec --noconfirm`.
+
+## Démarrage rapide sans l'application (Mac, Windows)
 
 1. **Une seule fois** : installer Python 3.11 ou plus récent depuis
    [python.org](https://www.python.org/downloads/) (sous Windows, cocher
@@ -184,6 +197,5 @@ les répéter dans chaque `activite.toml` ; renseignez-les une fois dans
 ✅ Version fonctionnelle de bout en bout (`loader → imaging → layout → render`).
 
 Pistes pour la suite :
-- application `.exe` avec une petite interface (boutons pour ajouter photos et
-  textes, sans manipuler les dossiers) ;
+- version Mac de l'application (même code, construction sur macOS) ;
 - variantes de composition (photo « vedette », légendes).
