@@ -151,6 +151,14 @@ def main() -> int:
         print(f"\n❌ Impossible d'écrire le journal ({out_path}) : {exc}")
         _pause()
         return 1
+    except Exception:  # erreur imprévue : on affiche tout, sans fermer la fenêtre
+        import traceback
+
+        traceback.print_exc()
+        print("\n❌ Erreur inattendue. Envoyez une capture de ce message à la")
+        print("   personne qui maintient le programme.")
+        _pause()
+        return 1
 
     _remember(dossier)
     print(f"\n✅ Journal à imprimer : {chemin}")

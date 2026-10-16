@@ -181,7 +181,7 @@ def load_page_config(path: Path) -> PageConfig:
         left_mm=p["left_mm"],
         right_mm=p["right_mm"],
         text_right_mm=p["text_right_mm"],
-        text_bottom_mm=p["text_bottom_mm"],
+        text_bottom_mm=p.get("text_bottom_mm", p["top_mm"]),  # recalculé selon le texte
         gutter_mm=p["gutter_mm"],
         max_crop_ratio=p["max_crop_ratio"],
         corner_radius_mm=p.get("corner_radius_mm", 0.0),

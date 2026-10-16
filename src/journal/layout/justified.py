@@ -6,15 +6,16 @@ ratio, et la rangée occupe exactement la largeur du rectangle — d'où des
 alignements bord à bord, sans trous. Pour remplir aussi la **hauteur**, on choisit
 le nombre de rangées qui minimise l'ajustement, puis on étire les hauteurs.
 
-L'étirement est **borné par le budget de recadrage** (≤ ``max_crop_ratio``) : le
-petit écart de proportions est absorbé par un recadrage « cover » centré sur la
-zone importante. Si une zone ne peut être remplie sans dépasser ce budget, on
-laisse simplement un peu de blanc (comme une maquette manuelle) plutôt que de
-déformer ou d'étirer exagérément les photos.
+Les photos ne sont **jamais déformées** : chaque case a exactement le ratio de
+la photo recadrée. L'étirement des hauteurs est absorbé par un léger recadrage,
+borné par ``max_crop_ratio`` (15 %) ; au-delà, on laisse un peu de blanc en bas,
+ou l'on réduit la mosaïque entière (centrée) si elle est trop haute.
 
 La zone photos est en « L » : on la découpe en deux rectangles — à droite de la
-colonne de texte (haut), puis pleine largeur (bas). Le nombre de photos affecté à
-chaque rectangle est proportionnel à sa surface, pour des tailles homogènes.
+colonne de texte (haut), puis pleine largeur (bas). Toutes les répartitions
+« k photos en haut, le reste en bas » sont essayées ; on garde la meilleure
+(peu de rognage, peu de blanc, tailles homogènes). Aucune photo n'est jamais
+écartée : si c'est impossible, une erreur explicite est levée.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ def pack_justified(photos: list[PhotoInfo], region: PhotoRegionConfig) -> list[P
         return []
 
     gutter = region.gutter_mm
+    # Bas de la colonne de texte, ramené dans la zone photos (garde-fou).
+    text_bottom = min(max(region.text_bottom_mm, region.top_mm), region.bottom_mm)
     max_crop = region.max_crop_ratio
 
     # Le rectangle haut s'arrête une gouttière AVANT le rectangle bas, pour
@@ -59,13 +62,13 @@ def pack_justified(photos: list[PhotoInfo], region: PhotoRegionConfig) -> list[P
         region.text_right_mm,
         region.top_mm,
         region.right_mm - region.text_right_mm,
-        max(0.0, region.text_bottom_mm - region.top_mm - gutter),
+        max(0.0, text_bottom - region.top_mm - gutter),
     )
     block_bottom = Rect(
         region.left_mm,
-        region.text_bottom_mm,
+        text_bottom,
         region.right_mm - region.left_mm,
-        max(0.0, region.bottom_mm - region.text_bottom_mm),
+        max(0.0, region.bottom_mm - text_bottom),
     )
 
     n = len(photos)

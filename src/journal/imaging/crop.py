@@ -16,6 +16,8 @@ qui obtient le meilleur score :
 
 from __future__ import annotations
 
+import warnings
+
 from journal.models import CropBox, PhotoInfo, Rect
 
 #: Part du rognage vertical prise en HAUT de la photo quand rien d'autre ne guide
@@ -44,7 +46,6 @@ def compute_crop(photo: PhotoInfo, target_ratio: float, max_crop_ratio: float = 
     Returns:
         Un :class:`~journal.models.CropBox` (fractions 0..1) de ratio exact.
     """
-    del max_crop_ratio  # garanti en amont par la mosaïque ; voir docstring
     photo_ratio = photo.ratio
     if photo_ratio <= 0 or target_ratio <= 0:
         return CropBox()
@@ -56,12 +57,23 @@ def compute_crop(photo: PhotoInfo, target_ratio: float, max_crop_ratio: float = 
     if photo_ratio > target_ratio:
         # Photo trop large → on garde une bande verticale (on rogne gauche/droite).
         keep = target_ratio / photo_ratio
+        _check_budget(keep, max_crop_ratio)
         x = _best_offset(keep, faces, photo.content_cols, axis="x", default_share=0.5)
         return CropBox(x=x, y=0.0, w=keep, h=1.0)
     # Photo trop haute → on garde une bande horizontale (on rogne haut/bas).
     keep = photo_ratio / target_ratio
+    _check_budget(keep, max_crop_ratio)
     y = _best_offset(keep, faces, photo.content_rows, axis="y", default_share=DEFAULT_TOP_SHARE)
     return CropBox(x=0.0, y=y, w=1.0, h=keep)
+
+
+def _check_budget(keep: float, max_crop_ratio: float) -> None:
+    """Signale (sans bloquer) un rognage supérieur au plafond prévu."""
+    if 1.0 - keep > max_crop_ratio + 1e-6:
+        warnings.warn(
+            f"Rognage de {100 * (1 - keep):.0f} % (plafond {100 * max_crop_ratio:.0f} %)",
+            stacklevel=3,
+        )
 
 
 def _best_offset(

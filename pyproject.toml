@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "journal-automatique"
 version = "0.1.0"
-description = "Génération automatique des pages d'un journal d'école maternelle (PDF imprimable)."
+description = "Génération automatique des pages d'un journal d'école maternelle (PDF imprimable et PowerPoint modifiable)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -20,7 +20,7 @@ dependencies = [
     "pillow-heif>=0.16",  # lecture des photos HEIC (iPad / iPhone)
     # Détection des visages (pour ne pas couper les têtes au recadrage).
     # Version « headless » : sans interface graphique, plus légère.
-    "opencv-python-headless>=4.8",
+    "opencv-python-headless>=4.8,<5",  # OpenCV 5 n'a plus CascadeClassifier
 ]
 
 [project.optional-dependencies]

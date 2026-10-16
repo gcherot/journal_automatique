@@ -11,9 +11,9 @@ cd /d "%~dp0"
 REM 1. Python est-il installe ? (lanceur "py" de python.org, sinon "python")
 set "PY=py -3"
 %PY% --version >nul 2>&1 || set "PY=python"
-%PY% --version >nul 2>&1
+%PY% -c "import sys; sys.exit(sys.version_info < (3, 11))" >nul 2>&1
 if errorlevel 1 (
-  echo Python n'est pas installe sur cet ordinateur.
+  echo Python 3.11 ou plus recent n'est pas installe sur cet ordinateur.
   echo Installez-le depuis https://www.python.org/downloads/
   echo en cochant "Add python.exe to PATH", puis relancez.
   pause

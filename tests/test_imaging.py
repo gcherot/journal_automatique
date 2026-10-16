@@ -34,7 +34,7 @@ def _photo(w: int, h: int) -> PhotoInfo:
 def test_crop_always_gives_exact_ratio() -> None:
     """Le recadrage produit TOUJOURS le ratio de la case : jamais de déformation."""
     for w, h, target in [(1600, 900, 0.7), (900, 1600, 1.5), (1000, 1000, 1.33)]:
-        crop = compute_crop(_photo(w, h), target_ratio=target, max_crop_ratio=0.15)
+        crop = compute_crop(_photo(w, h), target_ratio=target, max_crop_ratio=1.0)
         assert abs((w * crop.w) / (h * crop.h) - target) < 1e-9
 
 

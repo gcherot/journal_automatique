@@ -18,17 +18,36 @@ from PIL import Image, ImageFilter
 
 from journal.models import Rect
 
+import sys
+
 # OpenCV est optionnel : sans lui, seuls les profils de contenu sont utilisés.
 try:  # pragma: no cover - dépend de l'environnement
     import cv2
     import numpy as np
+except ImportError:  # pragma: no cover - OpenCV absent : cas prévu, sans message
+    cv2 = None  # type: ignore[assignment]
+try:  # pragma: no cover - dépend de l'environnement
+    if cv2 is None:
+        raise ImportError
 
     _FRONTAL = cv2.CascadeClassifier(
         cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
     )
     _PROFILE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")
     CV2_AVAILABLE = not _FRONTAL.empty()
-except Exception:  # pragma: no cover
+    if not CV2_AVAILABLE:
+        raise RuntimeError("modèle de visages introuvable")
+except Exception as _exc:  # pragma: no cover
+    if cv2 is not None:
+        # OpenCV est installé mais inutilisable (ex. : version 5 sans détecteur
+        # Haar) : on prévient, sinon les têtes seraient moins bien protégées
+        # sans que personne ne le sache.
+        print(
+            "⚠️  Détection des visages indisponible (OpenCV "
+            f"{getattr(cv2, '__version__', '?')} : {_exc}). Le recadrage protège "
+            "quand même le haut des photos.",
+            file=sys.stderr,
+        )
     cv2 = None  # type: ignore[assignment]
     np = None  # type: ignore[assignment]
     _FRONTAL = _PROFILE = None

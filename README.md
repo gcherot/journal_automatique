@@ -12,7 +12,7 @@ un dossier de photos), le programme produit **une page A4** au rendu « fait mai
    [python.org](https://www.python.org/downloads/) (sous Windows, cocher
    « Add python.exe to PATH »).
 2. Ranger les photos et les textes : un dossier par activité (voir
-   [Organisation des dossiers](#en-ligne-de-commande-avancé)).
+   [En ligne de commande (avancé)](#en-ligne-de-commande-avancé), qui décrit l'organisation des dossiers).
 3. **Double-cliquer** sur le lanceur :
    - Mac : `Generer_journal.command` (la toute première fois : clic droit ▸ Ouvrir) ;
    - Windows : `generer_journal.bat`.
@@ -29,7 +29,9 @@ un dossier de photos), le programme produit **une page A4** au rendu « fait mai
 - **Toutes les photos du dossier sont utilisées**, aucune n'est oubliée.
 - Elles sont rangées dans l'**ordre chronologique** (date de prise de vue
   enregistrée par la tablette). Pour revenir à l'ordre des noms de fichiers :
-  `ordre = "nom"` dans `config/page.toml`.
+  `ordre = "nom"` dans `config/page.toml`. Une photo sans date enregistrée
+  (capture d'écran, image reçue par messagerie) est placée selon la date de son
+  fichier.
 - Elles ne sont **jamais déformées**. Pour remplir joliment la page, elles peuvent
   être légèrement recadrées (15 % de la surface au plus) : le programme évite de
   couper les têtes (détection des visages, et à défaut il rogne plutôt le bas de la
