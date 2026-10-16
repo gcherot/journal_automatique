@@ -31,6 +31,7 @@ from journal.loader import (
     inherit_header,
     load_activity,
     load_cover,
+    warn,
 )
 from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
@@ -101,7 +102,12 @@ def run(
     Raises:
         ValueError: Si aucune activité n'est trouvée.
     """
-    config = load_config(config_dir)
+    try:
+        config = load_config(config_dir)
+    except KeyError as exc:
+        raise ValueError(
+            f"Réglage {exc} manquant dans la configuration ({config_dir})."
+        ) from exc
 
     # Détection éventuelle d'une page de couverture (explicite ou automatique).
     cover_dir = cover_path
@@ -134,6 +140,7 @@ def run(
     for activity_dir in activity_dirs:
         activity = load_activity(activity_dir)
         inherit_header(activity, classe=default_classe, periode=default_periode)
+        _check_activity(activity)
         photos = analyze_all(activity.photo_paths)
         if config.page.photos.order == "chronologique":
             photos = sort_chronologically(photos)
@@ -152,6 +159,38 @@ def run(
         print(f"Avertissement : PowerPoint non généré ({exc}).", file=sys.stderr)
 
     return pdf_path
+
+
+#: Au-delà, les photos deviennent des vignettes : on prévient l'utilisateur.
+_MANY_PHOTOS = 25
+
+
+def _check_activity(activity) -> None:
+    """Avertissements non bloquants sur une activité (beaucoup de photos, accents)."""
+    name = activity.source_dir.name
+    if len(activity.photo_paths) > _MANY_PHOTOS:
+        warn(
+            f"« {name} » contient {len(activity.photo_paths)} photos : elles seront "
+            "petites. Pensez à répartir l'activité sur deux dossiers (deux pages)."
+        )
+    # Les polices intégrées (Helvetica) ne connaissent que les caractères
+    # d'Europe de l'Ouest : un Ş, Ł ou ễ s'afficherait comme un carré.
+    texts = " ".join([activity.title, activity.description, activity.domaine,
+                      activity.competences, activity.classe, activity.periode])
+    missing = sorted({ch for ch in texts if not _printable(ch)})
+    if missing:
+        warn(
+            f"« {name} » : caractère(s) {' '.join(missing)} non disponible(s) dans la "
+            "police du journal (affiché(s) comme un carré). Vérifiez le PDF."
+        )
+
+
+def _printable(ch: str) -> bool:
+    try:
+        ch.encode("cp1252")
+        return True
+    except UnicodeEncodeError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:

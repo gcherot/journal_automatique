@@ -69,8 +69,23 @@ def _choose_dir() -> Path | None:
         return Path(chosen) if chosen else None
     except Exception:
         # Pas d'interface graphique disponible : on demande le chemin au clavier.
-        saisie = input(f"Dossier du journal [Entrée = {initial}] : ").strip().strip('"')
+        saisie = input(f"Dossier du journal [Entrée = {initial}] : ")
+        saisie = _clean_typed_path(saisie)
         return Path(saisie).expanduser() if saisie else initial
+
+
+def _clean_typed_path(saisie: str) -> str:
+    """Nettoie un chemin tapé ou glissé-déposé dans le terminal.
+
+    macOS l'entoure d'apostrophes ou échappe les espaces (« Mon\\ Journal ») ;
+    Windows « Copier en tant que chemin » l'entoure de guillemets.
+    """
+    saisie = saisie.strip()
+    if len(saisie) >= 2 and saisie[0] == saisie[-1] and saisie[0] in "'\"":
+        saisie = saisie[1:-1]
+    elif sys.platform != "win32":
+        saisie = saisie.replace("\\ ", " ")
+    return saisie
 
 
 def _open_folder(folder: Path) -> None:

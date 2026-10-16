@@ -132,12 +132,26 @@ def read_toml(path: Path) -> dict:
         ValueError: Si le fichier contient une erreur de syntaxe TOML ; le message
             précise le chemin du fichier fautif (et la ligne/colonne).
     """
+    raw = Path(path).read_bytes()
+    # Le Bloc-notes de Windows enregistre parfois en « UTF-8 avec BOM » ou en ANSI
+    # (cp1252) : on accepte les deux pour éviter une erreur incompréhensible.
     try:
-        with open(path, "rb") as fh:
-            return tomllib.load(fh)
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    try:
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
+        conseil = ""
+        if "\\" in text or "hex" in str(exc).lower() or "escape" in str(exc).lower():
+            conseil = (
+                "\n  Astuce : pour un chemin Windows, écrivez-le entre apostrophes "
+                "('C:\\Dossier') ou doublez les \\."
+            )
         raise ValueError(
-            f"Erreur de syntaxe dans le fichier :\n  {path}\n  → {exc}"
+            f"Erreur d'écriture dans le fichier :\n  {path}\n  → {exc}\n"
+            "  Vérifiez les guillemets : chaque texte doit être entre \"…\" "
+            "(ou entre \"\"\"…\"\"\" s'il fait plusieurs lignes)." + conseil
         ) from exc
 
 

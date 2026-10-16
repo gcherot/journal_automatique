@@ -33,6 +33,10 @@ from journal.models import (
 
 #: Marge (mm) ajoutée sous le texte avant que les photos passent en pleine largeur.
 _TEXT_BOTTOM_MARGIN_MM = 4.0
+#: Hauteur minimale (mm) laissée aux photos pleine largeur sous un texte long.
+_MIN_PHOTO_BAND_MM = 60.0
+#: Écart (mm) entre le domaine et les compétences dans l'encadré d'en-tête.
+_DOMAINE_GAP_MM = 1.5
 #: Marge (mm) sous le dernier texte de l'encadré d'en-tête (hauteur variable).
 _HEADER_BOX_PADDING_MM = 4.0
 #: Polices intégrées de repli (en l'absence de TTF body/title) — mesure du texte.
@@ -100,9 +104,17 @@ def _estimate_text_bottom(activity: Activity, page: PageConfig, theme: ThemeConf
         y += _text_height(activity.description, "description", theme.size("body"), col.w)
     y += _TEXT_BOTTOM_MARGIN_MM
 
+    # Texte long : la colonne descend plus bas et les photos pleine largeur
+    # commencent après elle (on ne laisse jamais le texte passer sous une photo).
+    # Au-delà de la limite, il ne resterait plus assez de place pour les photos.
+    limit = page.photos.bottom_mm - _MIN_PHOTO_BAND_MM
+    if y > limit:
+        raise ValueError(
+            f"Le texte de l'activité « {activity.source_dir.name} » est trop long pour "
+            "tenir sur la page avec les photos : raccourcissez la description."
+        )
     lo = page.photos.top_mm + 20.0
-    hi = page.photos.text_bottom_mm
-    return max(lo, min(y, hi))
+    return max(lo, y)
 
 
 def _build_header(
@@ -133,7 +145,10 @@ def _build_header(
             TextBlock(
                 text=activity.competences,
                 rect_mm=Rect(
-                    h.competences_x_mm, h.competences_y_mm, h.competences_w_mm, 0.0
+                    h.competences_x_mm,
+                    _competences_y(activity, page, theme),
+                    h.competences_w_mm,
+                    0.0,
                 ),
                 role="competences",
             )
@@ -158,6 +173,18 @@ def _build_header(
     return texts, panels
 
 
+def _competences_y(activity: Activity, page: PageConfig, theme: ThemeConfig) -> float:
+    """Ordonnée des compétences : position prévue, ou sous le domaine s'il est long."""
+    h = page.header
+    y = h.competences_y_mm
+    if activity.domaine:
+        domaine_bottom = h.domaine_y_mm + _text_height(
+            activity.domaine, "domaine", theme.size("domaine"), h.domaine_w_mm
+        )
+        y = max(y, domaine_bottom + _DOMAINE_GAP_MM)
+    return y
+
+
 def _fit_header_box(activity: Activity, page: PageConfig, theme: ThemeConfig) -> Rect:
     """Encadré d'en-tête à hauteur variable, ajustée au texte des compétences."""
     h = page.header
@@ -171,7 +198,7 @@ def _fit_header_box(activity: Activity, page: PageConfig, theme: ThemeConfig) ->
     if activity.competences:
         bottom = max(
             bottom,
-            h.competences_y_mm
+            _competences_y(activity, page, theme)
             + _text_height(
                 activity.competences, "competences", theme.size("competences"), h.competences_w_mm
             ),

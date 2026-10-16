@@ -84,8 +84,22 @@ def analyze_photo(path: Path, detect_saliency: bool = True) -> PhotoInfo:
 
 
 def analyze_all(paths: list[Path], detect_saliency: bool = True) -> list[PhotoInfo]:
-    """Analyse une liste de photos (l'ordre d'entrée est conservé)."""
-    return [analyze_photo(p, detect_saliency=detect_saliency) for p in paths]
+    """Analyse une liste de photos (l'ordre d'entrée est conservé).
+
+    Raises:
+        ValueError: Si des photos sont illisibles ; **toutes** sont listées d'un
+            coup, pour pouvoir les corriger en une seule fois.
+    """
+    infos: list[PhotoInfo] = []
+    errors: list[str] = []
+    for path in paths:
+        try:
+            infos.append(analyze_photo(path, detect_saliency=detect_saliency))
+        except ValueError as exc:
+            errors.append(str(exc))
+    if errors:
+        raise ValueError("\n".join(errors) + "\nRemplacez ou retirez ces fichiers, puis relancez.")
+    return infos
 
 
 def sort_chronologically(photos: list[PhotoInfo]) -> list[PhotoInfo]:
