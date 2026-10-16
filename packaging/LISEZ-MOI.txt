@@ -1,0 +1,35 @@
+JOURNAL DE CLASSE — mode d'emploi
+=================================
+
+Aucune installation : double-cliquez sur « Journal de classe.exe ».
+
+La première fois, Windows peut afficher « Windows a protégé votre ordinateur »
+(l'application n'est pas signée par un éditeur payant). Cliquez sur
+« Informations complémentaires », puis « Exécuter quand même ». Le démarrage
+prend quelques secondes.
+
+1. Créer un nouveau journal
+   Choisissez (ou créez) un dossier vide, par exemple « Journal novembre 2026 ».
+   Une couverture et une première activité sont prêtes.
+
+2. Remplir les pages
+   - Cliquez une page dans la liste de gauche, puis remplissez les textes.
+   - « Ajouter des photos… » : sélectionnez les photos (Ctrl+A pour toutes).
+     Elles sont copiées dans le journal ; les originaux ne bougent pas.
+   - « + Activité » ajoute une page ; « Monter » / « Descendre » changent l'ordre.
+   - Les textes sont enregistrés automatiquement.
+
+3. Générer le journal
+   Cliquez « Générer le journal ». Deux fichiers sont créés dans le dossier :
+   - journal.pdf  : à imprimer ;
+   - journal.pptx : la même chose en PowerPoint, pour retoucher à la main
+     (double-clic sur une photo ▸ Rogner pour déplacer le cadrage).
+
+Bon à savoir
+   - Toutes les photos sont utilisées, rangées par date de prise de vue.
+   - Les photos ne sont jamais déformées ; elles peuvent être légèrement
+     recadrées (15 % au plus) en évitant de couper les têtes.
+   - Une page ou une photo retirée n'est pas effacée : elle est rangée dans le
+     dossier caché « .corbeille » du journal.
+   - Pour reprendre un journal plus tard : relancez l'application, le dernier
+     journal ouvert s'affiche directement.

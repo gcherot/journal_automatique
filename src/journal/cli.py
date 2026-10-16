@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+from journal import resources
 from journal.config import load_config
 from journal.imaging.analyze import analyze_all, sort_chronologically
 from journal.layout.engine import build_cover_layout, build_page_layout
@@ -37,10 +39,9 @@ from journal.models import PageLayout
 from journal.render.pdf import PdfRenderer
 from journal.render.pptx import PptxRenderer
 
-#: Racine du dépôt (……/src/journal/cli.py → remonte de 3 niveaux).
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_CONFIG = _PROJECT_ROOT / "config"
-_DEFAULT_FONTS = _PROJECT_ROOT / "assets" / "fonts"
+#: Configuration et polices fournies avec le programme (sources ou application .exe).
+_DEFAULT_CONFIG = resources.config_dir()
+_DEFAULT_FONTS = resources.fonts_dir()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,6 +88,7 @@ def run(
     out_path: Path,
     config_dir: Path,
     cover_path: Path | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Exécute le pipeline pour une ou plusieurs activités et écrit le journal PDF.
 
@@ -95,6 +97,8 @@ def run(
         out_path: Chemin du PDF de sortie.
         config_dir: Dossier de configuration (``page.toml``, ``theme.toml``).
         cover_path: Dossier de couverture explicite ; sinon détection automatique.
+        progress: Fonction appelée avec un court message à chaque étape (utilisée
+            par l'interface graphique pour afficher l'avancement).
 
     Returns:
         Le chemin du PDF généré.
@@ -125,10 +129,16 @@ def run(
     if not activity_dirs:
         raise ValueError("Aucune activité trouvée (fichier activite.toml manquant).")
 
+    def step(message: str) -> None:
+        if progress is not None:
+            progress(message)
+
+    total = len(activity_dirs) + (1 if cover_dir is not None else 0)
     pages: list[PageLayout] = []
     # Valeurs héritées par les activités (classe / période de la couverture).
     default_classe = default_periode = ""
     if cover_dir is not None:
+        step(f"Page 1/{total} : couverture")
         cover = load_cover(cover_dir)
         default_classe, default_periode = cover.classe, cover.periode
         cover_photos = analyze_all(cover.photo_paths)
@@ -138,6 +148,7 @@ def run(
         pages.append(build_cover_layout(cover, cover_photos, config, round_info))
 
     for activity_dir in activity_dirs:
+        step(f"Page {len(pages) + 1}/{total} : {activity_dir.name}")
         activity = load_activity(activity_dir)
         inherit_header(activity, classe=default_classe, periode=default_periode)
         _check_activity(activity)
@@ -146,6 +157,7 @@ def run(
             photos = sort_chronologically(photos)
         pages.append(build_page_layout(activity, photos, config))
 
+    step("Création du PDF…")
     renderer = PdfRenderer(
         config.theme, fonts_dir=_DEFAULT_FONTS, footer=config.page.footer
     )
@@ -153,6 +165,7 @@ def run(
 
     # En plus du PDF : un PowerPoint éditable (mêmes pages), à côté du PDF.
     pptx_path = pdf_path.with_suffix(".pptx")
+    step("Création du PowerPoint…")
     try:
         PptxRenderer(config.theme, footer=config.page.footer).render(pages, pptx_path)
     except ImportError as exc:
