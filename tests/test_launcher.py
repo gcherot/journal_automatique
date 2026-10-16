@@ -13,7 +13,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import generer_journal
+import generer_journal  # noqa: E402
 
 
 def _raise_permission(**_kwargs):

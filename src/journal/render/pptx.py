@@ -235,7 +235,9 @@ class PptxRenderer(Renderer):
         return out_path
 
 
-def _contain(box_w_mm: float, box_h_mm: float, size_px: tuple[int, int]) -> tuple[float, float, float, float]:
+def _contain(
+    box_w_mm: float, box_h_mm: float, size_px: tuple[int, int]
+) -> tuple[float, float, float, float]:
     """Taille/position (mm) d'une image *contenue* dans une boîte, centrée."""
     iw, ih = size_px
     if iw <= 0 or ih <= 0:

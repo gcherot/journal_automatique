@@ -223,7 +223,10 @@ def _find_photos(photos_dir: Path) -> list[Path]:
         if name.startswith((".", "~$")) or name.lower() in _SILENT_IGNORES:
             continue
         if p.is_dir():
-            warn(f"Sous-dossier ignoré (placez les photos directement dans {photos_dir.name}/) : {p}")
+            warn(
+                "Sous-dossier ignoré (placez les photos directement dans "
+                f"{photos_dir.name}/) : {p}"
+            )
         elif p.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES:
             photos.append(p)
         else:
