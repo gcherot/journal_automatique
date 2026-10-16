@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from journal.layout.justified import pack_justified
-
 from tests.conftest import make_photos
 
 

@@ -7,7 +7,6 @@ from pathlib import Path
 from journal import textfit
 from journal.layout.engine import build_page_layout
 from journal.models import Activity
-
 from tests.conftest import make_photos
 
 

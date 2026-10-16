@@ -70,7 +70,7 @@ class PptxRenderer(Renderer):
 
         align_map = {"left": PP_ALIGN.LEFT, "right": PP_ALIGN.RIGHT, "center": PP_ALIGN.CENTER}
 
-        def rgb(color_key: str, default: str = "000000") -> "RGBColor":
+        def rgb(color_key: str, default: str = "000000") -> RGBColor:
             hexv = self.theme.colors.get(color_key, default).lstrip("#")
             return RGBColor.from_string(hexv)
 

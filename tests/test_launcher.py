@@ -6,14 +6,14 @@ import builtins
 import sys
 from pathlib import Path
 
-import journal.cli as cli
+from journal import cli
 
 # Le lanceur generer_journal.py est à la racine du dépôt.
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-import generer_journal  # noqa: E402
+import generer_journal
 
 
 def _raise_permission(**_kwargs):
@@ -32,9 +32,9 @@ def test_cli_main_reports_locked_file(monkeypatch, capsys, tmp_path) -> None:
 def test_launcher_reports_locked_file(monkeypatch, capsys, tmp_path) -> None:
     """Le lanceur double-clic affiche un message clair (pas de plantage muet)."""
     monkeypatch.setattr(cli, "run", _raise_permission)
-    # 1re saisie : le dossier ; 2e : la pause finale (« Entrée pour fermer »).
-    answers = iter([str(tmp_path), ""])
-    monkeypatch.setattr(builtins, "input", lambda *_a, **_k: next(answers))
+    # Le choix du dossier (fenêtre) est simulé ; la seule saisie est la pause finale.
+    monkeypatch.setattr(generer_journal, "_choose_dir", lambda: tmp_path)
+    monkeypatch.setattr(builtins, "input", lambda *_a, **_k: "")
 
     rc = generer_journal.main()
     assert rc == 1
