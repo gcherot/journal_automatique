@@ -14,11 +14,11 @@ Deux signaux complémentaires, tous deux exprimés en fractions (0..1) de l'imag
 
 from __future__ import annotations
 
+import sys
+
 from PIL import Image, ImageFilter
 
 from journal.models import Rect
-
-import sys
 
 # OpenCV est optionnel : sans lui, seuls les profils de contenu sont utilisés.
 try:  # pragma: no cover - dépend de l'environnement
