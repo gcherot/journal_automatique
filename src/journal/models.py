@@ -12,6 +12,7 @@ Conventions d'unités :
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -135,7 +136,13 @@ class PhotoInfo:
         width_px: Largeur en pixels (après prise en compte de l'orientation EXIF).
         height_px: Hauteur en pixels (après prise en compte de l'orientation EXIF).
         orientation: Orientation déduite du ratio.
-        saliency_box: Zone importante à préserver (fractions 0..1), si détectée.
+        saliency_box: Zone importante à préserver (fractions 0..1), si détectée
+            (boîte englobant toutes les têtes).
+        faces: Têtes détectées, une boîte par tête (fractions 0..1).
+        content_cols: Profil de « contenu » par colonne (somme 1), cf.
+            :func:`journal.imaging.saliency.content_profiles`.
+        content_rows: Idem par ligne.
+        taken_at: Date de prise de vue (EXIF), ou ``None`` si inconnue.
     """
 
     path: Path
@@ -143,6 +150,10 @@ class PhotoInfo:
     height_px: int
     orientation: Orientation
     saliency_box: Rect | None = None
+    faces: list[Rect] = field(default_factory=list)
+    content_cols: list[float] | None = None
+    content_rows: list[float] | None = None
+    taken_at: datetime | None = None
 
     @property
     def ratio(self) -> float:

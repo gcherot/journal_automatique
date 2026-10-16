@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from journal.layout.justified import pack_justified
-
 from tests.conftest import make_photos
 
 
@@ -82,3 +81,34 @@ def test_no_overlap_or_overflow_across_configs(photo_region) -> None:
                     assert not _overlap(a.rect_mm, b.rect_mm), (
                         f"chevauchement (text_bottom={text_bottom}, n={n})"
                     )
+
+
+def _random_pages(photo_region, trials: int = 200):
+    """Génère des pages aléatoires (photos tablette/téléphone, textes variés)."""
+    import dataclasses
+    import random
+
+    rng = random.Random(7)
+    formats = [(4032, 3024), (3024, 4032), (1920, 1080), (1080, 1920), (3000, 3000)]
+    for _ in range(trials):
+        photos = make_photos([rng.choice(formats) for _ in range(rng.randint(1, 16))])
+        region = dataclasses.replace(photo_region, text_bottom_mm=rng.uniform(55, 200))
+        yield photos, region, pack_justified(photos, region)
+
+
+def test_never_distorts(photo_region) -> None:
+    """Chaque case a exactement le ratio de sa photo recadrée (aucun étirement)."""
+    for photos, _region, placed in _random_pages(photo_region):
+        by_path = {p.path: p for p in photos}
+        for cell in placed:
+            photo = by_path[cell.path]
+            shown = photo.ratio * cell.crop.w / cell.crop.h
+            assert abs(cell.rect_mm.ratio / shown - 1.0) < 1e-6
+
+
+def test_crop_budget_and_all_photos(photo_region) -> None:
+    """Toutes les photos sont placées, une seule fois, avec un rognage ≤ 15 %."""
+    for photos, region, placed in _random_pages(photo_region):
+        assert sorted(p.path for p in placed) == sorted(p.path for p in photos)
+        for cell in placed:
+            assert cell.crop.removed_ratio() <= region.max_crop_ratio + 1e-9

@@ -1,83 +1,129 @@
-"""Calcul d'un recadrage pour faire tenir une photo dans un ratio cible.
+"""Calcul du recadrage d'une photo pour qu'elle remplisse exactement sa case.
 
-Contraintes :
-- la surface retirée ne doit pas dépasser ``max_crop_ratio`` (15 % par défaut) ;
-- la zone importante (:func:`journal.imaging.saliency.detect_salient_box`) doit
-  être préservée autant que possible.
+Règle d'or : **une photo n'est jamais déformée**. Le recadrage produit toujours
+exactement le ratio de la case ; c'est la mosaïque (:mod:`journal.layout.justified`)
+qui garantit que ce recadrage reste faible (≤ ``max_crop_ratio``).
+
+Où couper ? On essaie plusieurs positions de la fenêtre conservée et on garde celle
+qui obtient le meilleur score :
+
+1. **garder les têtes entières** (de très loin le critère le plus important) ;
+2. **garder le contenu** (contours d'un livre, d'un dessin…) plutôt que du vide ;
+3. à défaut d'indice, une **position par défaut** : pour un rognage vertical, on
+   coupe surtout en bas (les têtes sont en haut des photos), pour un rognage
+   horizontal, on coupe autant à gauche qu'à droite.
 """
 
 from __future__ import annotations
 
-from journal.models import CropBox, PhotoInfo
+import warnings
+
+from journal.models import CropBox, PhotoInfo, Rect
+
+#: Part du rognage vertical prise en HAUT de la photo quand rien d'autre ne guide
+#: (0.25 → on retire 1/4 en haut et 3/4 en bas : on protège les têtes).
+DEFAULT_TOP_SHARE = 0.25
+#: Nombre de positions essayées pour la fenêtre conservée.
+_CANDIDATES = 41
+#: Poids des critères du score.
+_W_FACES = 10.0     # part des têtes conservée
+_W_CONTENT = 1.0    # part du contenu (contours) conservée
+_W_DEFAULT = 0.05   # écart à la position par défaut (départage seulement)
+_W_TOP = 0.10       # aversion à couper le HAUT (sans visage détecté, les têtes
+                    # d'enfants sont presque toujours dans le haut de la photo)
 
 
-def _clamp(value: float, low: float, high: float) -> float:
-    return max(low, min(high, value))
-
-
-def compute_crop(
-    photo: PhotoInfo,
-    target_ratio: float,
-    max_crop_ratio: float,
-) -> CropBox:
-    """Calcule le recadrage amenant ``photo`` au ``target_ratio`` souhaité.
-
-    Le recadrage est centré sur la zone importante quand elle est connue, et
-    plafonné à ``max_crop_ratio`` de surface retirée. Si le ratio cible exige un
-    recadrage trop important, on s'arrête au plafond (le rendu pourra alors laisser
-    une légère marge plutôt que de couper un élément clé).
+def compute_crop(photo: PhotoInfo, target_ratio: float, max_crop_ratio: float = 1.0) -> CropBox:
+    """Renvoie la zone à conserver pour que ``photo`` ait exactement ``target_ratio``.
 
     Args:
-        photo: Photo analysée (dimensions, zone importante).
-        target_ratio: Ratio largeur/hauteur visé par la cellule.
-        max_crop_ratio: Part maximale de surface autorisée au recadrage (0..1).
+        photo: Photo analysée (dimensions, têtes, profils de contenu).
+        target_ratio: Ratio largeur/hauteur de la case à remplir.
+        max_crop_ratio: Rognage normalement attendu au maximum. Il est **indicatif** :
+            s'il fallait rogner davantage, on rogne quand même plutôt que de
+            déformer la photo (la mosaïque évite ce cas).
 
     Returns:
-        Un :class:`~journal.models.CropBox` (fractions 0..1).
+        Un :class:`~journal.models.CropBox` (fractions 0..1) de ratio exact.
     """
     photo_ratio = photo.ratio
     if photo_ratio <= 0 or target_ratio <= 0:
         return CropBox()
 
-    keep_w, keep_h = 1.0, 1.0
-    if photo_ratio >= target_ratio:
-        # Photo plus large que la cellule : on rogne la largeur (« cover »).
-        keep_w = target_ratio / photo_ratio
-        if (1.0 - keep_w) > max_crop_ratio:
-            keep_w = 1.0 - max_crop_ratio
-    else:
-        # Photo plus haute que la cellule : on rogne la hauteur.
-        keep_h = photo_ratio / target_ratio
-        if (1.0 - keep_h) > max_crop_ratio:
-            keep_h = 1.0 - max_crop_ratio
+    if abs(photo_ratio - target_ratio) / target_ratio < 1e-6:
+        return CropBox()  # déjà au bon format
 
-    # Centre la fenêtre conservée sur la zone importante, sinon au centre.
-    if photo.saliency_box is not None:
-        cx = photo.saliency_box.x + photo.saliency_box.w / 2.0
-        cy = photo.saliency_box.y + photo.saliency_box.h / 2.0
-    else:
-        cx = cy = 0.5
-
-    x = _clamp(cx - keep_w / 2.0, 0.0, 1.0 - keep_w)
-    y = _clamp(cy - keep_h / 2.0, 0.0, 1.0 - keep_h)
-    return CropBox(x=x, y=y, w=keep_w, h=keep_h)
+    faces = photo.faces or ([photo.saliency_box] if photo.saliency_box else [])
+    if photo_ratio > target_ratio:
+        # Photo trop large → on garde une bande verticale (on rogne gauche/droite).
+        keep = target_ratio / photo_ratio
+        _check_budget(keep, max_crop_ratio)
+        x = _best_offset(keep, faces, photo.content_cols, axis="x", default_share=0.5)
+        return CropBox(x=x, y=0.0, w=keep, h=1.0)
+    # Photo trop haute → on garde une bande horizontale (on rogne haut/bas).
+    keep = photo_ratio / target_ratio
+    _check_budget(keep, max_crop_ratio)
+    y = _best_offset(keep, faces, photo.content_rows, axis="y", default_share=DEFAULT_TOP_SHARE)
+    return CropBox(x=0.0, y=y, w=1.0, h=keep)
 
 
-def crop_cost(crop: CropBox, photo: PhotoInfo) -> float:
-    """Coût d'un recadrage : surface retirée + pénalité si la zone importante est entamée."""
-    cost = crop.removed_ratio()
-    box = photo.saliency_box
-    if box is None:
-        return cost
+def _check_budget(keep: float, max_crop_ratio: float) -> None:
+    """Signale (sans bloquer) un rognage supérieur au plafond prévu."""
+    if 1.0 - keep > max_crop_ratio + 1e-6:
+        warnings.warn(
+            f"Rognage de {100 * (1 - keep):.0f} % (plafond {100 * max_crop_ratio:.0f} %)",
+            stacklevel=3,
+        )
 
-    # Pénalise la part de la zone importante qui tomberait hors de la fenêtre conservée.
-    inter_x0 = max(crop.x, box.x)
-    inter_y0 = max(crop.y, box.y)
-    inter_x1 = min(crop.x + crop.w, box.x + box.w)
-    inter_y1 = min(crop.y + crop.h, box.y + box.h)
-    inter = max(0.0, inter_x1 - inter_x0) * max(0.0, inter_y1 - inter_y0)
-    box_area = box.w * box.h
-    if box_area > 0:
-        kept = inter / box_area
-        cost += 2.0 * (1.0 - kept)  # forte pénalité si un visage est coupé
-    return cost
+
+def _best_offset(
+    keep: float,
+    faces: list[Rect],
+    profile: list[float] | None,
+    axis: str,
+    default_share: float,
+) -> float:
+    """Meilleure position (0..1-keep) d'une fenêtre de taille ``keep`` sur un axe."""
+    slack = 1.0 - keep
+    if slack <= 0:
+        return 0.0
+    default = slack * default_share
+    best_offset, best_score = default, float("-inf")
+    for k in range(_CANDIDATES):
+        offset = slack * k / (_CANDIDATES - 1)
+        score = (
+            _W_FACES * _faces_kept(faces, offset, offset + keep, axis)
+            + _W_CONTENT * _profile_kept(profile, offset, offset + keep)
+            - _W_DEFAULT * abs(offset - default) / slack
+            - (_W_TOP * offset / slack if axis == "y" else 0.0)
+        )
+        if score > best_score:
+            best_offset, best_score = offset, score
+    return best_offset
+
+
+def _faces_kept(faces: list[Rect], a: float, b: float, axis: str) -> float:
+    """Part (0..1) de la surface des têtes comprise dans la fenêtre ``[a, b]``."""
+    total = kept = 0.0
+    for f in faces:
+        lo, size = (f.x, f.w) if axis == "x" else (f.y, f.h)
+        area = f.w * f.h
+        if size <= 0 or area <= 0:
+            continue
+        inside = max(0.0, min(b, lo + size) - max(a, lo)) / size
+        total += area
+        kept += area * inside
+    return kept / total if total > 0 else 0.0
+
+
+def _profile_kept(profile: list[float] | None, a: float, b: float) -> float:
+    """Somme d'un profil normalisé sur la fenêtre ``[a, b]`` (cases fractionnaires)."""
+    if not profile:
+        return 0.0
+    n = len(profile)
+    total = 0.0
+    for i, value in enumerate(profile):
+        lo, hi = i / n, (i + 1) / n
+        overlap = max(0.0, min(b, hi) - max(a, lo))
+        total += value * overlap * n
+    return total

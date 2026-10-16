@@ -9,20 +9,19 @@ Conventions : le layout est en millimètres (origine haut-gauche) ; python-pptx
 utilise des EMU, fournis par ``pptx.util.Mm``. L'origine PowerPoint est aussi en haut
 à gauche, donc pas d'inversion verticale (contrairement au PDF).
 
-Les images sont **pré-traitées comme au PDF** (orientation EXIF + recadrage déjà
-appliqués, avatar rogné en cercle) puis intégrées : le rendu PowerPoint correspond
-ainsi à celui du PDF, sans dépendre du visualiseur.
+Les images sont préparées par :mod:`journal.render.images`, comme pour le PDF
+(orientation EXIF, réduction à 300 dpi). Pour les photos de la mosaïque, le
+recadrage est confié à PowerPoint : l'image entière est intégrée, et l'outil
+« Rogner » permet de réajuster le cadrage à la main.
 """
 
 from __future__ import annotations
 
-from io import BytesIO
 from pathlib import Path
-
-from PIL import Image, ImageDraw, ImageOps
 
 from journal.config import FooterConfig, ThemeConfig
 from journal.models import PageLayout, Panel, PlacedPhoto, TextBlock
+from journal.render import images
 from journal.render.base import Renderer
 
 #: Rôles rendus en gras.
@@ -71,7 +70,7 @@ class PptxRenderer(Renderer):
 
         align_map = {"left": PP_ALIGN.LEFT, "right": PP_ALIGN.RIGHT, "center": PP_ALIGN.CENTER}
 
-        def rgb(color_key: str, default: str = "000000") -> "RGBColor":
+        def rgb(color_key: str, default: str = "000000") -> RGBColor:
             hexv = self.theme.colors.get(color_key, default).lstrip("#")
             return RGBColor.from_string(hexv)
 
@@ -166,16 +165,29 @@ class PptxRenderer(Renderer):
         def add_photo(photo: PlacedPhoto) -> None:
             r = photo.rect_mm
             if photo.contain:
-                image = _open_oriented(photo.path)
+                # Logo : contenu (non rogné), centré dans sa case.
+                image = images.prepare(photo)
                 draw = _contain(r.w, r.h, image.size)
-                stream = _to_stream(image, alpha=image.mode == "RGBA")
                 slide.shapes.add_picture(
-                    stream, Mm(r.x + draw[0]), Mm(r.y + draw[1]), Mm(draw[2]), Mm(draw[3])
+                    images.to_stream(image),
+                    Mm(r.x + draw[0]), Mm(r.y + draw[1]), Mm(draw[2]), Mm(draw[3]),
                 )
                 return
-            image = _processed(photo)
-            stream = _to_stream(image, alpha=photo.circle)
-            slide.shapes.add_picture(stream, Mm(r.x), Mm(r.y), Mm(r.w), Mm(r.h))
+            if photo.circle:
+                # Avatar : déjà rogné en cercle (PNG transparent).
+                stream = images.to_stream(images.prepare(photo))
+                slide.shapes.add_picture(stream, Mm(r.x), Mm(r.y), Mm(r.w), Mm(r.h))
+                return
+            # Photo de mosaïque : on intègre la photo ENTIÈRE et on laisse PowerPoint
+            # appliquer le recadrage. Le rendu est identique au PDF, mais l'outil
+            # « Rogner » de PowerPoint permet de déplacer le cadrage à la main.
+            stream = images.to_stream(images.prepare(photo, apply_crop=False))
+            pic = slide.shapes.add_picture(stream, Mm(r.x), Mm(r.y), Mm(r.w), Mm(r.h))
+            c = photo.crop
+            pic.crop_left = c.x
+            pic.crop_top = c.y
+            pic.crop_right = max(0.0, 1.0 - (c.x + c.w))
+            pic.crop_bottom = max(0.0, 1.0 - (c.y + c.h))
 
         def add_page_number(number: int) -> None:
             if self._footer is None or not self._footer.show_page_number:
@@ -223,40 +235,9 @@ class PptxRenderer(Renderer):
         return out_path
 
 
-# --------------------------------------------------------------------------- #
-# Préparation des images (mêmes traitements que le rendu PDF)
-# --------------------------------------------------------------------------- #
-def _open_oriented(path) -> Image.Image:
-    img = Image.open(path)
-    img = ImageOps.exif_transpose(img)
-    if img.mode not in ("RGB", "RGBA"):
-        img = img.convert("RGB")
-    return img
-
-
-def _processed(photo: PlacedPhoto) -> Image.Image:
-    """Applique EXIF + recadrage (+ masque circulaire pour un avatar)."""
-    img = _open_oriented(photo.path)
-    crop = photo.crop
-    if (crop.x, crop.y, crop.w, crop.h) != (0.0, 0.0, 1.0, 1.0):
-        w, h = img.size
-        img = img.crop(
-            (
-                round(crop.x * w),
-                round(crop.y * h),
-                round((crop.x + crop.w) * w),
-                round((crop.y + crop.h) * h),
-            )
-        )
-    if photo.circle:
-        img = img.convert("RGBA")
-        mask = Image.new("L", img.size, 0)
-        ImageDraw.Draw(mask).ellipse((0, 0, img.size[0] - 1, img.size[1] - 1), fill=255)
-        img.putalpha(mask)
-    return img
-
-
-def _contain(box_w_mm: float, box_h_mm: float, size_px: tuple[int, int]) -> tuple[float, float, float, float]:
+def _contain(
+    box_w_mm: float, box_h_mm: float, size_px: tuple[int, int]
+) -> tuple[float, float, float, float]:
     """Taille/position (mm) d'une image *contenue* dans une boîte, centrée."""
     iw, ih = size_px
     if iw <= 0 or ih <= 0:
@@ -264,14 +245,3 @@ def _contain(box_w_mm: float, box_h_mm: float, size_px: tuple[int, int]) -> tupl
     scale = min(box_w_mm / iw, box_h_mm / ih)
     draw_w, draw_h = iw * scale, ih * scale
     return (box_w_mm - draw_w) / 2.0, (box_h_mm - draw_h) / 2.0, draw_w, draw_h
-
-
-def _to_stream(image: Image.Image, alpha: bool) -> BytesIO:
-    """Sérialise une image PIL en flux PNG (avec alpha) ou JPEG (sans)."""
-    stream = BytesIO()
-    if alpha:
-        image.save(stream, format="PNG")
-    else:
-        image.convert("RGB").save(stream, format="JPEG", quality=88)
-    stream.seek(0)
-    return stream

@@ -24,8 +24,12 @@ def wrap_text(text: str, font: str, size: float, max_width_pt: float) -> list[st
         if not words:
             lines.append("")
             continue
-        current = words[0]
-        for word in words[1:]:
+        # Un « mot » plus large que la colonne (adresse web…) est coupé en morceaux.
+        pieces: list[str] = []
+        for word in words:
+            pieces += _split_long_word(word, font, size, max_width_pt)
+        current = pieces[0]
+        for word in pieces[1:]:
             trial = f"{current} {word}"
             if pdfmetrics.stringWidth(trial, font, size) <= max_width_pt:
                 current = trial
@@ -34,6 +38,20 @@ def wrap_text(text: str, font: str, size: float, max_width_pt: float) -> list[st
                 current = word
         lines.append(current)
     return lines
+
+
+def _split_long_word(word: str, font: str, size: float, max_width_pt: float) -> list[str]:
+    """Coupe ``word`` en morceaux tenant chacun dans ``max_width_pt``."""
+    if pdfmetrics.stringWidth(word, font, size) <= max_width_pt:
+        return [word]
+    pieces, current = [], ""
+    for ch in word:
+        if current and pdfmetrics.stringWidth(current + ch, font, size) > max_width_pt:
+            pieces.append(current)
+            current = ch
+        else:
+            current += ch
+    return pieces + [current]
 
 
 def text_height_mm(

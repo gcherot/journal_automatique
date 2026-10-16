@@ -109,8 +109,9 @@ top_mm = 50.0        # haut de la zone (sous la ligne classe/période)
 bottom_mm = 285.0    # bas de la zone
 left_mm = 12.0       # bord gauche (pleine largeur, sous la colonne de texte)
 right_mm = 198.0     # bord droit
-text_right_mm = 100.0    # x de départ des photos tant que y < text_bottom_mm
-text_bottom_mm = 205.0   # en deçà : photos à droite ; au-delà : pleine largeur
+text_right_mm = 100.0    # x de départ des photos à droite de la colonne de texte
+# (la hauteur de la colonne de texte est calculée automatiquement d'après le texte)
 gutter_mm = 3.0          # gouttière entre photos
 max_crop_ratio = 0.15    # recadrage maximal autorisé (la mosaïque en use peu)
 corner_radius_mm = 0.0   # arrondi des coins des photos
+ordre = "chronologique"  # ordre des photos : "chronologique" (date de prise de vue) ou "nom"

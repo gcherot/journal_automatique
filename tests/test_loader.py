@@ -127,3 +127,47 @@ def test_load_cover_reads_fields(tmp_path) -> None:
     assert cover.subtitle == "Sous-titre"
     assert cover.number == "4"
     assert len(cover.photo_paths) == 1
+
+
+def test_hidden_macos_files_are_ignored(tmp_path) -> None:
+    """Les fichiers « ._IMG.jpg » créés par macOS ne bloquent pas la génération."""
+    act = _make_activity_dir(tmp_path / "a", n_photos=2)
+    (act / "photos" / "._p0.jpg").write_bytes(b"\x00\x05\x16\x07")
+    (act / "photos" / ".DS_Store").write_bytes(b"x")
+    assert [p.name for p in load_activity(act).photo_paths] == ["p0.jpg", "p1.jpg"]
+
+
+def test_unknown_files_are_reported(tmp_path, capsys) -> None:
+    """Un fichier non reconnu est signalé (une photo ne disparaît pas en silence)."""
+    act = _make_activity_dir(tmp_path / "a", n_photos=1)
+    (act / "photos" / "video.mp4").write_bytes(b"x")
+    load_activity(act)
+    assert "video.mp4" in capsys.readouterr().err
+
+
+def test_cover_special_images_not_in_mosaic(tmp_path) -> None:
+    """Le logo et l'avatar placés dans photos/ ne sont pas répétés dans la mosaïque."""
+    cover = _make_cover_dir(tmp_path / "c")
+    for name in ("logo.png", "celeste.jpg"):
+        Image.new("RGB", (300, 300)).save(cover / "photos" / name)
+    with open(cover / "couverture.toml", "a", encoding="utf-8") as fh:
+        fh.write('logo = "logo.png"\nphoto_ronde = "celeste.jpg"\n')
+    loaded = load_cover(cover)
+    assert [p.name for p in loaded.photo_paths] == ["c0.jpg"]
+
+
+def test_cover_without_photos_is_allowed(tmp_path) -> None:
+    """Une couverture sans photo est acceptée (bandeau et titre seuls)."""
+    cover = tmp_path / "c"
+    cover.mkdir()
+    (cover / "couverture.toml").write_text('titre = "JOURNAL"\n', encoding="utf-8")
+    assert load_cover(cover).photo_paths == []
+
+
+def test_toml_with_bom_or_ansi(tmp_path) -> None:
+    """Un fichier enregistré par le Bloc-notes (BOM ou ANSI) est lu correctement."""
+    act = _make_activity_dir(tmp_path / "a")
+    (act / "activite.toml").write_bytes('﻿titre = "Été"\n'.encode())
+    assert load_activity(act).title == "Été"
+    (act / "activite.toml").write_bytes('titre = "Été"\n'.encode("cp1252"))
+    assert load_activity(act).title == "Été"

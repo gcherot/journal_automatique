@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageOps
 from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
@@ -25,6 +24,7 @@ from reportlab.pdfgen import canvas
 from journal import textfit
 from journal.config import FooterConfig, ThemeConfig
 from journal.models import PageLayout, Panel, PlacedPhoto, TextBlock
+from journal.render import images
 from journal.render.base import Renderer
 
 _FALLBACK_BOLD = "Helvetica-Bold"
@@ -216,7 +216,9 @@ class PdfRenderer(Renderer):
     # -- Photos ----------------------------------------------------------- #
     def _draw_photo(self, c: canvas.Canvas, photo: PlacedPhoto, page: PageLayout) -> None:
         """Dessine une photo (rognée, contenue ou ronde) dans son rectangle."""
-        image = self._load_cropped(photo)
+        # Image orientée, recadrée et réduite à 300 dpi, encodée en JPEG (ou PNG
+        # si transparente) : ReportLab l'intègre telle quelle, sans la regonfler.
+        image = ImageReader(images.to_stream(images.prepare(photo)))
 
         x = photo.rect_mm.x * mm
         w = photo.rect_mm.w * mm
@@ -229,13 +231,14 @@ class PdfRenderer(Renderer):
             path = c.beginPath()
             path.circle(x + w / 2.0, y + h / 2.0, min(w, h) / 2.0)
             c.clipPath(path, stroke=0, fill=0)
-            c.drawImage(ImageReader(image), x, y, width=w, height=h, mask="auto")
+            c.drawImage(image, x, y, width=w, height=h, mask="auto")
             c.restoreState()
             return
 
-        # ``contain`` (logo) ou photo de mosaïque : pas de déformation.
+        # ``contain`` (logo) : l'image est centrée dans sa case. Photo de mosaïque :
+        # la case a exactement le ratio de l'image recadrée, elle la remplit.
         c.drawImage(
-            ImageReader(image),
+            image,
             x,
             y,
             width=w,
@@ -252,25 +255,6 @@ class PdfRenderer(Renderer):
             c.rect(x, y, w, h, stroke=1, fill=0)
 
     # -- Utilitaires ------------------------------------------------------ #
-    def _load_cropped(self, photo: PlacedPhoto) -> Image.Image:
-        """Ouvre l'image, corrige l'EXIF et applique le recadrage en fractions."""
-        img = Image.open(photo.path)
-        img = ImageOps.exif_transpose(img)
-        if img.mode not in ("RGB", "RGBA"):
-            img = img.convert("RGB")
-
-        crop = photo.crop
-        if (crop.x, crop.y, crop.w, crop.h) != (0.0, 0.0, 1.0, 1.0):
-            w_px, h_px = img.size
-            box = (
-                round(crop.x * w_px),
-                round(crop.y * h_px),
-                round((crop.x + crop.w) * w_px),
-                round((crop.y + crop.h) * h_px),
-            )
-            img = img.crop(box)
-        return img
-
     def _register_fonts(self) -> None:
         """Enregistre les TTF de ``assets/fonts`` si présentes, sinon garde le repli."""
         if not self._fonts_dir or not self._fonts_dir.is_dir():

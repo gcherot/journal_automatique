@@ -12,6 +12,7 @@ préfixez par ``01_``, ``02_``… pour imposer l'ordre).
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from journal.config import read_toml
@@ -25,8 +26,16 @@ COVER_FILE = "couverture.toml"
 
 #: Extensions d'images reconnues dans le dossier de photos.
 SUPPORTED_IMAGE_SUFFIXES: frozenset[str] = frozenset(
-    {".jpg", ".jpeg", ".png", ".webp", ".heic"}
+    {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".heic", ".heif",
+     ".tif", ".tiff", ".bmp", ".gif"}
 )
+#: Fichiers sans intérêt, ignorés sans avertissement (vignettes système, etc.).
+_SILENT_IGNORES = {".ds_store", "thumbs.db", "desktop.ini", "activite.toml", "couverture.toml"}
+
+
+def warn(message: str) -> None:
+    """Affiche un avertissement (n'arrête pas la génération)."""
+    print(f"⚠️  {message}", file=sys.stderr)
 
 
 def find_activity_dirs(path: Path) -> list[Path]:
@@ -44,9 +53,26 @@ def find_activity_dirs(path: Path) -> list[Path]:
         raise FileNotFoundError(f"Dossier introuvable : {path}")
     if (path / ACTIVITY_FILE).is_file():
         return [path]
-    return sorted(
-        d for d in path.iterdir() if d.is_dir() and (d / ACTIVITY_FILE).is_file()
-    )
+    found = []
+    for d in sorted(path.iterdir()):
+        if not d.is_dir() or d.name.startswith("."):
+            continue
+        if (d / ACTIVITY_FILE).is_file():
+            found.append(d)
+        elif not (d / COVER_FILE).is_file() and _has_images(d):
+            # Typiquement « activite.toml.txt » (extension cachée par Windows).
+            warn(f"Dossier ignoré (pas de fichier {ACTIVITY_FILE}) : {d}")
+    return found
+
+
+def _has_images(folder: Path) -> bool:
+    """Vrai si ``folder`` ou son sous-dossier ``photos`` contient des images."""
+    for sub in (folder, folder / "photos"):
+        if sub.is_dir() and any(
+            f.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES for f in sub.iterdir()
+        ):
+            return True
+    return False
 
 
 def inherit_header(activity: Activity, classe: str = "", periode: str = "") -> Activity:
@@ -85,7 +111,7 @@ def load_cover(cover_dir: Path) -> Cover:
 
     Raises:
         FileNotFoundError: Si ``couverture.toml`` est absent.
-        ValueError: Si le titre est manquant ou si aucune photo n'est trouvée.
+        ValueError: Si le titre est manquant.
     """
     cover_dir = cover_dir.resolve()
     toml_path = cover_dir / COVER_FILE
@@ -99,9 +125,13 @@ def load_cover(cover_dir: Path) -> Cover:
         raise ValueError(f"Le champ 'titre' est manquant dans {toml_path}")
 
     photos_dir = cover_dir / data.get("photos_dir", "photos")
-    photo_paths = _find_photos(photos_dir)
+    round_photo = _resolve_cover_file(cover_dir, data.get("photo_ronde"), photos_dir)
+    logo = _resolve_cover_file(cover_dir, data.get("logo"), photos_dir)
+    # Le logo et l'avatar ont leur propre place : ils ne vont pas dans la mosaïque.
+    special = {p.resolve() for p in (round_photo, logo) if p is not None}
+    photo_paths = [p for p in _find_photos(photos_dir) if p.resolve() not in special]
     if not photo_paths:
-        raise ValueError(f"Aucune photo trouvée dans {photos_dir}")
+        warn(f"Couverture sans photo (dossier {photos_dir}) : mosaïque omise.")
 
     return Cover(
         title=title,
@@ -113,8 +143,8 @@ def load_cover(cover_dir: Path) -> Cover:
         classe=str(data.get("classe", "")).strip(),
         periode=str(data.get("periode", "")).strip(),
         summary=str(data.get("sommaire", "")).strip(),
-        round_photo=_resolve_cover_file(cover_dir, data.get("photo_ronde"), photos_dir),
-        logo=_resolve_cover_file(cover_dir, data.get("logo"), photos_dir),
+        round_photo=round_photo,
+        logo=logo,
     )
 
 
@@ -179,11 +209,26 @@ def load_activity(activity_dir: Path) -> Activity:
 
 
 def _find_photos(photos_dir: Path) -> list[Path]:
-    """Liste, triée, les fichiers image valides d'un dossier."""
+    """Liste (triée par nom) les photos d'un dossier.
+
+    Ignore les fichiers cachés (``._IMG.jpg`` créés par macOS sur les clés USB,
+    ``~$…``). Les autres fichiers non reconnus et les sous-dossiers sont signalés
+    par un avertissement : une photo ne doit jamais disparaître sans prévenir.
+    """
     if not photos_dir.is_dir():
         return []
-    return sorted(
-        p
-        for p in photos_dir.iterdir()
-        if p.is_file() and p.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES
-    )
+    photos: list[Path] = []
+    for p in sorted(photos_dir.iterdir()):
+        name = p.name
+        if name.startswith((".", "~$")) or name.lower() in _SILENT_IGNORES:
+            continue
+        if p.is_dir():
+            warn(
+                "Sous-dossier ignoré (placez les photos directement dans "
+                f"{photos_dir.name}/) : {p}"
+            )
+        elif p.suffix.lower() in SUPPORTED_IMAGE_SUFFIXES:
+            photos.append(p)
+        else:
+            warn(f"Fichier ignoré (format non reconnu) : {p}")
+    return photos

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "journal-automatique"
 version = "0.1.0"
-description = "Génération automatique des pages d'un journal d'école maternelle (PDF imprimable)."
+description = "Génération automatique des pages d'un journal d'école maternelle (PDF imprimable et PowerPoint modifiable)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -17,12 +17,16 @@ dependencies = [
     "pillow>=10.0",       # ouverture / mesure / recadrage des images
     "reportlab>=4.0",     # rendu PDF imprimable
     "python-pptx>=0.6",   # export PowerPoint éditable (.pptx)
+    "pillow-heif>=0.16",  # lecture des photos HEIC (iPad / iPhone)
+    # Détection des visages (pour ne pas couper les têtes au recadrage).
+    # Version « headless » : sans interface graphique, plus légère.
+    "opencv-python-headless>=4.8,<5",  # OpenCV 5 n'a plus CascadeClassifier
 ]
 
 [project.optional-dependencies]
-# Détection de visages pour éviter de recadrer les éléments importants.
-# Optionnel : sans, le recadrage retombe sur un centrage géométrique.
-faces = ["opencv-python>=4.8"]
+# Conservé pour compatibilité : la détection de visages fait désormais partie de
+# l'installation de base.
+faces = []
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
