@@ -51,7 +51,7 @@ def analyze_photo(path: Path, detect_saliency: bool = True) -> PhotoInfo:
     """
     try:
         with Image.open(path) as raw:
-            taken_at = _exif_date(raw)
+            taken_at = exif_date(raw)
             # Dimensions « vues à l'écran » : une photo tablette prise en portrait
             # est souvent stockée en paysage + une balise EXIF « tourner de 90° ».
             width_px, height_px = raw.size
@@ -132,7 +132,7 @@ def classify_orientation(width_px: int, height_px: int) -> Orientation:
     return Orientation.LANDSCAPE if ratio > 1.0 else Orientation.PORTRAIT
 
 
-def _exif_date(img: Image.Image) -> datetime | None:
+def exif_date(img: Image.Image) -> datetime | None:
     """Date de prise de vue lue dans l'EXIF, ou ``None``."""
     try:
         exif = img.getexif()
