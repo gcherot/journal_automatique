@@ -46,6 +46,8 @@ class PhotoRegionConfig:
     gutter_mm: float
     max_crop_ratio: float
     corner_radius_mm: float
+    #: Ordre des photos : « chronologique » (date de prise de vue) ou « nom ».
+    order: str = "chronologique"
 
 
 @dataclass(frozen=True)
@@ -169,6 +171,7 @@ def load_page_config(path: Path) -> PageConfig:
         gutter_mm=p["gutter_mm"],
         max_crop_ratio=p["max_crop_ratio"],
         corner_radius_mm=p.get("corner_radius_mm", 0.0),
+        order=p.get("ordre", "chronologique"),
     )
     f = data.get("footer", {})
     footer = FooterConfig(

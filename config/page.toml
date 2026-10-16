@@ -114,3 +114,4 @@ text_bottom_mm = 205.0   # en deçà : photos à droite ; au-delà : pleine larg
 gutter_mm = 3.0          # gouttière entre photos
 max_crop_ratio = 0.15    # recadrage maximal autorisé (la mosaïque en use peu)
 corner_radius_mm = 0.0   # arrondi des coins des photos
+ordre = "chronologique"  # ordre des photos : "chronologique" (date de prise de vue) ou "nom"
