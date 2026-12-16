@@ -101,3 +101,57 @@ def test_cover_masthead_never_overlaps(config, ecole, classe, periode) -> None:
         assert size >= 8.0
         assert bottom <= first_rule - 1.0  # bien au-dessus du premier filet
         assert _top >= 12.0  # marge du haut de la page
+
+
+def _long(n: int) -> str:
+    """Texte réaliste d'environ ``n`` caractères (mots de longueur variée)."""
+    words = ("Classe de toute petite section petite section et moyenne section de "
+             "l'école maternelle publique Jean de La Fontaine réunies").split()
+    out, k = "", 0
+    while len(out) < n:
+        out = (out + " " + words[k % len(words)]).strip()
+        k += 1
+    return out[:n].rstrip()
+
+
+@pytest.mark.parametrize("n", [70, 130, 200])
+@pytest.mark.parametrize("slot", ["ecole", "classe", "periode", "tous"])
+def test_cover_long_texts_never_touch_rules(config, capsys, n, slot) -> None:
+    """Classe, école ou période très longues : deux lignes au plus, jamais sur les filets."""
+    texts = {"ecole": "École Jules Ferry", "classe": "PS", "periode": "Mai 2026"}
+    for key in texts:
+        if slot in (key, "tous"):
+            texts[key] = _long(n)
+    cover = Cover(title="JOURNAL DE CLASSE", photo_paths=[], source_dir=Path("."), **texts)
+    layout = build_cover_layout(cover, make_photos([(1600, 1200)] * 6), config)
+    blocks = [t for t in layout.texts if t.role == "cover_masthead"]
+    assert len(blocks) == 3
+    inks = _assert_no_overlap(blocks, config.theme)
+    first_rule = min(config.page.cover.rule_ys_mm)
+    for block, (_left, _right, top, bottom, size) in zip(
+            sorted(blocks, key=lambda b: _ink(b, config.theme)[0]), inks):
+        gap = first_rule - bottom  # écart mesuré entre le texte et le premier filet
+        assert gap >= 1.0, f"{gap:.2f} mm seulement au-dessus du filet"
+        assert top >= 12.0 and size >= 7.0
+        lines = textfit.wrap_text(block.text, "Helvetica", size, block.rect_mm.w * textfit.MM)
+        assert len(lines) <= 2
+    shortened = [b.text for b in blocks if b.text.endswith("…")]
+    err = capsys.readouterr().err
+    if n == 70 or (n == 130 and slot != "tous"):
+        # Textes de 70 caractères, ou un seul texte de 130 : rien n'est coupé.
+        assert not shortened and "raccourci" not in err
+    if n == 200 and slot == "tous":
+        assert shortened
+    if shortened:  # signalé, coupé entre deux mots, début conservé
+        assert "raccourci" in err
+        for text in shortened:
+            assert _long(n).startswith(text[:-1]) and len(text) > n // 3
+
+
+def test_cover_single_long_class_uses_free_width(config) -> None:
+    """Une classe longue seule prend la place libre au lieu d'un tiers de la largeur."""
+    cover = Cover(title="J", photo_paths=[], source_dir=Path("."),
+                  ecole="École Jules Ferry", classe=_long(130), periode="Mai 2026")
+    layout = build_cover_layout(cover, make_photos([(1600, 1200)] * 6), config)
+    classe = next(t for t in layout.texts if t.role == "cover_masthead" and t.align == "center")
+    assert classe.rect_mm.w > (196 - 14) / 3 + 20

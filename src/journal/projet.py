@@ -60,10 +60,17 @@ COVER_FOLDER = "00_couverture"
 ACTIVITY_FOLDER = "Activité {n:02d}"
 #: Nom d'un dossier d'activité au format actuel (numéro sur deux chiffres ou plus).
 _ACTIVITY_RE = re.compile(r"^Activité (\d{2,})$")
+#: Nom approché, une fois accents et majuscules retirés : « Activité 1 »,
+#: « activite 3 », « Activite_12 »… (dossier renommé à la main).
+_APPROX_RE = re.compile(r"^activite[\s_-]*(\d+)$")
 #: Nom d'un dossier d'activité créé par la version 1.0 (« 01_lecture »…).
 _V1_RE = re.compile(r"^(\d+)_")
 #: Préfixe des noms provisoires utilisés pendant un renommage.
 _TEMP_PREFIX = ".renommage_"
+#: Nom donné à un dossier provisoire récupéré (placé à la fin du journal).
+_RECOVERED = "Activité récupérée"
+#: Suffixe ajouté à un dossier qui n'est pas une page mais porte le nom d'une page.
+_NOT_A_PAGE = " (pas une page)"
 #: Nom des fichiers générés, dans le dossier du journal.
 PDF_NAME = "journal.pdf"
 
@@ -257,85 +264,170 @@ class Rangement:
     Attributes:
         renommages: ``(ancien nom, nouveau nom)`` des dossiers renommés.
         ancien_format: Journal créé avec la version 1.0 (« 01_lecture »…).
-        manuels: Dossiers renommés ou créés à la main (nom non reconnu, ou numéro
-            en double), avec leur accroche.
+        manuels: Dossiers renommés ou créés à la main (nom non reconnu ou approché,
+            ou numéro en double), avec leur accroche.
+        doubles: Parmi ``manuels``, les dossiers dont le numéro est en double.
         trous: Vrai si des numéros « Activité NN » manquaient.
         a_la_fin: ``(ancien nom, nouveau nom, n° de page)`` des dossiers au nom non
             reconnu, placés à la fin du journal.
+        recuperes: ``(accroche, nom du dossier)`` des pages retrouvées dans un dossier
+            provisoire (renommage interrompu), placées à la fin du journal.
+        provisoires_restants: Dossiers provisoires qui n'ont pas pu être récupérés
+            (fichier ouvert) : la génération est bloquée tant qu'il en reste.
+        mis_a_part: ``(ancien nom, nouveau nom)`` des dossiers qui ne sont pas des
+            pages mais portaient le nom d'une page : renommés, rien n'est effacé.
         ignores: Dossiers contenant des photos mais qui ne sont pas des pages
             (créés à la main, sans fichier ``activite.toml``) : laissés tels quels.
-        erreur: Fichier ouvert qui a empêché la remise en ordre (rien n'a changé).
+        erreur: Ce qui a empêché la remise en ordre (rien n'a changé).
     """
 
     renommages: list[tuple[str, str]] = field(default_factory=list)
     ancien_format: bool = False
     manuels: list[tuple[str, str]] = field(default_factory=list)
+    doubles: list[str] = field(default_factory=list)
     trous: bool = False
     a_la_fin: list[tuple[str, str, int]] = field(default_factory=list)
+    recuperes: list[tuple[str, str]] = field(default_factory=list)
+    provisoires_restants: list[str] = field(default_factory=list)
+    mis_a_part: list[tuple[str, str]] = field(default_factory=list)
     ignores: list[str] = field(default_factory=list)
     erreur: OSError | None = None
 
     @property
     def avertir(self) -> bool:
-        """Vrai si des dossiers ont été modifiés à la main (fenêtre d'avertissement)."""
-        return bool(self.manuels or self.trous or self.ignores)
+        """Vrai s'il faut une fenêtre d'avertissement (et non une simple information)."""
+        return bool(self.manuels or self.trous or self.ignores or self.recuperes
+                    or self.provisoires_restants or self.mis_a_part or self.erreur)
 
     def message(self) -> str:
         """Texte à afficher à l'utilisatrice (vide s'il n'y a rien à dire)."""
+        parties = [self._msg_recuperes(), self._msg_manuels(), self._msg_mis_a_part(),
+                   self._msg_erreur(), self._msg_ignores()]
+        return "\n\n".join(p for p in parties if p)
+
+    def _msg_recuperes(self) -> str:
         lignes: list[str] = []
-        if self.manuels or self.trous:
+        if self.recuperes:
+            lignes.append("Un changement de l'ordre des pages avait été interrompu (fichier "
+                          "ouvert, ordinateur éteint…). Les pages concernées ont été "
+                          "retrouvées et placées à la fin du journal :")
+            lignes += [f"   • page « {label or 'sans accroche'} » (dossier « {nom} »)"
+                       for label, nom in self.recuperes]
+            lignes.append("Aucune photo n'a été perdue. Vérifiez leur place et déplacez-les "
+                          "avec « ▲ Monter » / « ▼ Descendre » si besoin.")
+        if self.provisoires_restants:
+            if lignes:
+                lignes.append("")
+            lignes.append("Certaines pages sont encore rangées dans un dossier provisoire, "
+                          "car un fichier est ouvert : "
+                          + ", ".join(f"« {n} »" for n in self.provisoires_restants) + ".")
+            lignes.append("Fermez les photos et les dossiers ouverts, puis rouvrez le journal "
+                          "(« Changer de journal… »). En attendant, le journal ne peut pas "
+                          "être généré : ces pages y manqueraient.")
+        return "\n".join(lignes)
+
+    def _msg_manuels(self) -> str:
+        conseil = ("Il est déconseillé de renommer ou de créer les dossiers à la main. "
+                   "Pour changer l'ordre des pages ou en ajouter une, utilisez les "
+                   "boutons « ▲ Monter », « ▼ Descendre » et « + Activité » de "
+                   "l'application.")
+        lignes: list[str] = []
+        if self.manuels:
             lignes.append("Certains dossiers du journal ont été renommés ou créés à la main :")
-            lignes += [f"   • « {nom} »" + (f" (page « {label} »)" if label else "")
-                       for nom, label in self.manuels]
+            for nom, label in self.manuels:
+                ligne = f"   • « {nom} »" + (f" (page « {label} »)" if label else "")
+                if nom in self.doubles:
+                    ligne += " : numéro en double"
+                lignes.append(ligne)
             if self.trous:
                 lignes.append("   • la numérotation des dossiers « Activité » n'était pas suivie")
-            lignes += ["", "Il est déconseillé de renommer ou de créer les dossiers à la main. "
-                       "Pour changer l'ordre des pages ou en ajouter une, utilisez les "
-                       "boutons « ▲ Monter », « ▼ Descendre » et « + Activité » de "
-                       "l'application."]
+            lignes += ["", conseil]
             if self.erreur is None:
                 concernes = {nom for nom, _label in self.manuels}
                 fin = {old: num for old, _new, num in self.a_la_fin}
-                lignes += ["", "Les dossiers ont été remis en ordre :"]
+                faits = []
                 for old, new in self.renommages:
                     if old in fin:
-                        lignes.append(f"   • « {old} » est devenu « {new} », placé à la fin "
-                                      f"du journal (page {fin[old]})")
+                        faits.append(f"   • « {old} » est devenu « {new} », placé à la fin "
+                                     f"du journal (page {fin[old]})")
                     elif old in concernes:
-                        lignes.append(f"   • « {old} » est devenu « {new} »")
-                lignes.append("Les autres pages gardent leur ordre (les dossiers sont "
-                              "simplement renumérotés).")
+                        faits.append(f"   • « {old} » est devenu « {new} »")
+                if faits:
+                    lignes += ["", "Les dossiers ont été remis en ordre :", *faits]
+                    lignes.append("Les autres pages gardent leur ordre (les dossiers sont "
+                                  "simplement renumérotés).")
+                else:
+                    lignes += ["", "L'ordre des pages n'a pas changé."]
+        elif self.trous:
+            lignes.append("La numérotation des dossiers « Activité » n'était pas suivie "
+                          "(un dossier a sans doute été supprimé ou renommé à la main).")
+            if self.erreur is None and self.renommages:
+                lignes.append("Ils ont été renumérotés, sans changer l'ordre des pages :")
+                lignes += [f"   • « {old} » est devenu « {new} »"
+                           for old, new in self.renommages]
+            lignes += ["", conseil]
         elif self.ancien_format and self.erreur is None and self.renommages:
             lignes.append("Les dossiers des activités ont été renommés « Activité 01 », "
                           "« Activité 02 »… pour les retrouver plus facilement dans "
                           "l'Explorateur de fichiers. L'ordre des pages n'a pas changé.")
-        if self.erreur is not None and (self.manuels or self.trous or self.ancien_format):
-            if lignes:
-                lignes.append("")
-            lignes += ["Les dossiers n'ont pas pu être remis en ordre, car un fichier est "
-                       "ouvert. Rien n'a été modifié ; ce sera refait à la prochaine "
-                       "ouverture du journal.", "", str(self.erreur)]
-        if self.ignores:
-            if lignes:
-                lignes.append("")
-            lignes.append("Ces dossiers contiennent des photos mais ne sont pas des pages du "
-                          "journal (ils ont été créés à la main) : leurs photos n'apparaissent "
-                          "pas dans le journal.")
-            lignes += [f"   • « {nom} »" for nom in self.ignores]
-            lignes.append("Pour les ajouter : « + Activité », puis « Ajouter des photos… ».")
+        return "\n".join(lignes)
+
+    def _msg_mis_a_part(self) -> str:
+        if not self.mis_a_part:
+            return ""
+        lignes = ["Ces dossiers portaient le nom d'une page, mais ne sont pas des pages du "
+                  "journal (ils ne contiennent pas de fichier « activite.toml ») : ils ont "
+                  "été renommés pour laisser la place aux pages. Rien n'a été effacé."]
+        lignes += [f"   • « {old} » s'appelle maintenant « {new} »"
+                   for old, new in self.mis_a_part]
+        return "\n".join(lignes)
+
+    def _msg_erreur(self) -> str:
+        if self.erreur is None:
+            return ""
+        return ("Les dossiers n'ont pas pu être remis en ordre. Rien n'a été modifié ; "
+                "ce sera refait à la prochaine ouverture du journal. Raison :\n\n"
+                + str(self.erreur))
+
+    def _msg_ignores(self) -> str:
+        if not self.ignores:
+            return ""
+        lignes = ["Ces dossiers contiennent des photos mais ne sont pas des pages du "
+                  "journal (ils ont été créés à la main) : leurs photos n'apparaissent "
+                  "pas dans le journal."]
+        lignes += [f"   • « {nom} »" for nom in self.ignores]
+        lignes.append("Pour les ajouter : « + Activité », puis « Ajouter des photos… ». "
+                      "Une fois les photos placées dans une activité, vous pouvez supprimer "
+                      "ce dossier : ce message ne s'affichera plus.")
         return "\n".join(lignes)
 
 
 def _numero(folder_name: str) -> tuple[str, int | None]:
-    """Nature d'un nom de dossier d'activité : ``("actuel" | "v1" | "inconnu", numéro)``."""
+    """Nature d'un nom de dossier d'activité, et son numéro.
+
+    - ``"actuel"`` : exactement « Activité 01 », « Activité 12 »… ;
+    - ``"approche"`` : renommé à la main mais compréhensible (« Activité 1 »,
+      « activite 3 », « Activite 12 ») : rangé à son numéro, puis renommé ;
+    - ``"v1"`` : version 1.0 (« 01_lecture ») ;
+    - ``"inconnu"`` : pas de numéro reconnu (placé à la fin du journal).
+    """
     name = unicodedata.normalize("NFC", folder_name)
     m = _ACTIVITY_RE.match(name)
     if m and name == ACTIVITY_FOLDER.format(n=int(m.group(1))):
         return "actuel", int(m.group(1))
+    m = _APPROX_RE.match(_sans_accents(name).strip())
+    if m:
+        return "approche", int(m.group(1))
     m = _V1_RE.match(name)
     if m:
         return "v1", int(m.group(1))
     return "inconnu", None
+
+
+def _sans_accents(text: str) -> str:
+    """Minuscules sans accents : « Activité » → « activite »."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 # --------------------------------------------------------------------------- #
@@ -347,6 +439,8 @@ class Journal:
     def __init__(self, root: Path) -> None:
         self.root = Path(root).resolve()
         self.pages: list[Page] = []
+        #: Dossiers étrangers renommés par le dernier renumérotage (voir _renumber).
+        self.mis_a_part: list[tuple[str, str]] = []
         self.reload()
 
     # -- Ouverture / création ----------------------------------------------- #
@@ -396,38 +490,50 @@ class Journal:
 
         - journal de la version 1.0 (« 01_lecture », « 02_jardinage »…) : renommé
           dans le même ordre (simple information) ;
-        - dossiers renommés ou créés à la main (nom non reconnu, numéros en double
-          ou manquants) : remis en ordre, les dossiers au nom non reconnu étant
-          placés à la fin (avertissement) ;
-        - dossiers provisoires laissés par un renommage interrompu : récupérés.
+        - dossiers renommés ou créés à la main : un nom compréhensible (« Activité 1 »,
+          « activite 3 ») garde sa place ; un nom non reconnu va à la fin ; numéros en
+          double ou manquants : remis en ordre (avertissement) ;
+        - dossiers provisoires laissés par un renommage interrompu : récupérés, placés
+          à la fin, avec un message qui le dit ;
+        - dossier qui n'est pas une page mais porte le nom d'une page : renommé
+          « … (pas une page) » pour libérer le nom (rien n'est effacé).
 
-        L'ordre des dossiers reconnus suit leur numéro (puis le tri naturel). Tout ou
-        rien : si un fichier ouvert bloque, rien n'est modifié et
+        L'ordre des dossiers reconnus suit leur numéro (puis le tri naturel du nom).
+        Tout ou rien : si un fichier ouvert bloque, rien n'est modifié et
         :attr:`Rangement.erreur` l'explique.
         """
         result = Rangement()
-        self._recuperer_provisoires()
+        recuperes = self._recuperer_provisoires()
+        result.provisoires_restants = [d.name for d in self.provisoires()]
         self.reload()
         acts = self.activities
+        recup = [p for p in acts if p.folder in recuperes]
         kinds = {p.folder: _numero(p.folder.name) for p in acts}
         result.ancien_format = any(k == "v1" for k, _n in kinds.values())
-        numeros = [n for k, n in kinds.values() if k == "actuel"]
+        numeros = [n for k, n in kinds.values() if k in ("actuel", "approche")]
         doubles = {n for n in numeros if numeros.count(n) > 1}
         for page in acts:
             kind, n = kinds[page.folder]
-            if kind == "inconnu" or (kind == "actuel" and n in doubles):
+            if page in recup:
+                continue  # message spécifique, ce n'est pas un renommage à la main
+            double = kind in ("actuel", "approche") and n in doubles
+            if kind in ("inconnu", "approche") or double:
                 label = page.values.get("titre", "")
                 result.manuels.append((page.folder.name, _court(label)))
+                if double:
+                    result.doubles.append(page.folder.name)
         # Numéros manquants : seulement si tous les dossiers sont au format actuel
-        # (dans un journal 1.0, les numéros sont refaits de toute façon).
-        if not result.ancien_format and not result.manuels:
+        # (dans un journal 1.0, les numéros sont refaits de toute façon ; après une
+        # récupération, les trous viennent de l'incident, déjà expliqué).
+        if not result.ancien_format and not result.manuels and not recup:
             result.trous = sorted(numeros) != list(range(1, len(numeros) + 1))
-        result.ignores = self._dossiers_ignores()
 
+        # Ordre : numéros reconnus (tri naturel du nom complet en cas de doublon),
+        # puis noms non reconnus, puis pages récupérées.
         connus = [p for p in acts if kinds[p.folder][0] != "inconnu"]
         connus.sort(key=lambda p: (kinds[p.folder][1], cle_naturelle(p.folder.name)))
-        inconnus = [p for p in acts if kinds[p.folder][0] == "inconnu"]
-        order = connus + inconnus
+        inconnus = [p for p in acts if kinds[p.folder][0] == "inconnu" and p not in recup]
+        order = connus + inconnus + recup
         anciens = {id(p): p.folder.name for p in order}
         previous = list(self.pages)
         self.pages = ([self.cover] if self.cover else []) + order
@@ -436,31 +542,47 @@ class Journal:
         except OSError as exc:
             self.pages = previous
             result.erreur = exc
-            return result
-        for num, page in enumerate(order, start=1):
-            old = anciens[id(page)]
-            if old != page.folder.name:
-                result.renommages.append((old, page.folder.name))
-            if page in inconnus:
-                result.a_la_fin.append((old, page.folder.name, num))
+        else:
+            result.mis_a_part = list(self.mis_a_part)
+            for num, page in enumerate(order, start=1):
+                old = anciens[id(page)]
+                if old != page.folder.name:
+                    result.renommages.append((old, page.folder.name))
+                if page in inconnus:
+                    result.a_la_fin.append((old, page.folder.name, num))
+        result.recuperes = [(_court(p.values.get("titre", "")), p.folder.name) for p in recup]
+        result.ignores = self._dossiers_ignores()
         return result
 
-    def _recuperer_provisoires(self) -> None:
+    def provisoires(self) -> list[Path]:
+        """Dossiers provisoires (cachés) laissés par un renommage interrompu.
+
+        Tant qu'il en reste, les pages qu'ils contiennent manqueraient au journal :
+        la génération est refusée (voir :meth:`problems`).
+        """
+        if not self.root.is_dir():
+            return []
+        return sorted(d for d in self.root.iterdir()
+                      if d.is_dir() and d.name.startswith(_TEMP_PREFIX))
+
+    def _recuperer_provisoires(self) -> list[Path]:
         """Rend visibles les dossiers provisoires d'un renommage interrompu.
 
         Ils portent un nom caché (« .renommage_0 ») : sans cela, leurs photos
-        disparaîtraient du journal. Ils sont ensuite remis en ordre comme des
-        dossiers renommés à la main.
+        disparaîtraient du journal. Ils sont renommés « Activité récupérée » puis
+        placés à la fin du journal par :meth:`ranger_dossiers`.
+
+        Returns:
+            Les nouveaux chemins des dossiers récupérés.
         """
-        if not self.root.is_dir():
-            return
-        for d in sorted(self.root.iterdir()):
-            if d.is_dir() and d.name.startswith(_TEMP_PREFIX):
-                target = _unique_path(self.root / "Activité récupérée")
-                try:
-                    deplacer(d, target, "récupérer une page")
-                except OSError:
-                    pass  # réessayé à la prochaine ouverture
+        recuperes = []
+        for d in self.provisoires():
+            target = _unique_path(self.root / _RECOVERED)
+            try:
+                recuperes.append(deplacer(d, target, "récupérer une page"))
+            except OSError:
+                pass  # signalé par Rangement.provisoires_restants ; réessayé plus tard
+        return recuperes
 
     def _dossiers_ignores(self) -> list[str]:
         """Dossiers visibles contenant des photos, mais qui ne sont pas des pages."""
@@ -542,8 +664,19 @@ class Journal:
         self.pages.remove(page)
         try:
             self._renumber()
-        except OSError:
-            os.rename(dest, origin)  # annule : la page revient à sa place
+        except RenommageInterrompu:
+            raise  # la page reste dans la corbeille, comme demandé ; voir l'erreur
+        except OSError as exc:
+            try:
+                os.rename(dest, origin)  # annule : la page revient à sa place
+            except OSError:
+                # Rare : la page est bien dans la corbeille (c'était la demande), mais
+                # les suivantes n'ont pas été renumérotées. Rien n'est perdu.
+                raise RenommageInterrompu(
+                    f"La page « {page.label} » a bien été placée dans la corbeille, mais "
+                    "les dossiers des pages suivantes n'ont pas pu être renumérotés :\n\n"
+                    f"{exc}\n\nAucune page n'est perdue. Ils seront renumérotés à la "
+                    "prochaine ouverture du journal.") from exc
             self.pages.insert(index, page)
             raise
         return dest
@@ -570,17 +703,32 @@ class Journal:
         """Renomme les dossiers d'activités « Activité 01 », « Activité 02 »… dans l'ordre.
 
         En deux temps (noms provisoires puis définitifs) pour qu'un dossier n'en
-        écrase jamais un autre. **Tout ou rien** : si un dossier ne peut pas être
-        renommé (fichier ouvert), tous les renommages déjà faits sont annulés et
-        :class:`~journal.fichiers.FichierOccupe` est levée.
+        écrase jamais un autre. Un dossier qui n'est pas une page mais porte un nom
+        visé (« Activité 02 » créé à la main, sans ``activite.toml``) est d'abord
+        renommé « Activité 02 (pas une page) » : rien n'est effacé, et il ne bloque
+        plus les pages (voir :attr:`mis_a_part`).
+
+        **Tout ou rien** : si un dossier ne peut pas être renommé (fichier ouvert),
+        tous les renommages déjà faits sont annulés et l'erreur est relevée
+        (:class:`~journal.fichiers.FichierOccupe` en général). Si l'annulation
+        elle-même échoue, :class:`RenommageInterrompu` est levée : des pages peuvent
+        alors rester dans un dossier provisoire, récupéré par :meth:`ranger_dossiers`.
         """
+        self.mis_a_part = []
         acts = self.activities
         targets = [self.root / ACTIVITY_FOLDER.format(n=n) for n in range(1, len(acts) + 1)]
         todo = [(page, target) for page, target in zip(acts, targets) if page.folder != target]
         if not todo:
             return
         done: list[tuple[Path, Path]] = []  # (avant, après) pour pouvoir annuler
+        mis_a_part: list[tuple[str, str]] = []
         try:
+            for _page, target in todo:
+                if target.exists() and not any(_meme(target, p.folder) for p in self.pages):
+                    aside = _unique_path(target.with_name(target.name + _NOT_A_PAGE))
+                    deplacer(target, aside, "réordonner les pages")
+                    done.append((target, aside))
+                    mis_a_part.append((target.name, aside.name))
             temps = []
             for k, (page, _target) in enumerate(todo):
                 tmp = _unique_path(self.root / f"{_TEMP_PREFIX}{k}")
@@ -588,7 +736,7 @@ class Journal:
                 done.append((page.folder, tmp))
                 temps.append(tmp)
             for (_page, target), tmp in zip(todo, temps):
-                if target.exists():  # dossier étranger au journal portant ce nom
+                if target.exists():  # apparu entre-temps : on ne l'écrase jamais
                     raise FichierOccupe("réordonner les pages", [], [], message=(
                         f"Impossible de réordonner les pages : un dossier « {target.name} » "
                         "qui n'est pas une page du journal porte déjà ce nom. Renommez-le "
@@ -596,17 +744,31 @@ class Journal:
                         "modifié."))
                 deplacer(tmp, target, "réordonner les pages")
                 done.append((tmp, target))
-        except OSError:
+        except OSError as exc:
+            echecs = []
             for before, after in reversed(done):  # annule, dans l'ordre inverse
-                os.rename(after, before)
+                try:
+                    os.rename(after, before)
+                except OSError:
+                    echecs.append(after.name)
+            if echecs:
+                cause = str(exc).replace(" Rien n'a été modifié.", "")  # plus vrai ici
+                raise RenommageInterrompu(
+                    f"{cause}\n\nDe plus, certains dossiers n'ont pas pu reprendre leur nom. "
+                    "Aucune photo n'est perdue : fermez les photos et les dossiers ouverts, "
+                    "l'application va remettre les pages en place.") from exc
             raise
         for page, target in todo:
             page.folder = target
+        self.mis_a_part = mis_a_part
 
     # -- Vérification et génération ----------------------------------------- #
-    def problems(self) -> list[tuple[Page, str]]:
+    def problems(self) -> list[tuple[Page | None, str]]:
         """Liste des problèmes bloquants (page concernée, explication)."""
-        issues = [(page, msg) for page in self.pages for msg in page.problems()]
+        issues: list[tuple[Page | None, str]] = []
+        if self.provisoires():
+            issues.append((None, _PROVISOIRES))
+        issues += [(page, msg) for page in self.pages for msg in page.problems()]
         if not self.activities:
             issues.append((self.cover, "le journal ne contient aucune activité"))
         return issues
@@ -625,6 +787,8 @@ class Journal:
         from journal import resources
         from journal.cli import run
 
+        if self.provisoires():  # des pages manqueraient au journal : jamais
+            raise ValueError(_PROVISOIRES)
         self.save_all()
         outputs = [self.pdf_path, self.pptx_path]
         verifier_libres(outputs, "enregistrer le journal")
@@ -640,9 +804,35 @@ class Journal:
                          [p for p in outputs if p.exists()]) from exc
 
 
+class RenommageInterrompu(OSError):
+    """Un renommage a échoué **et** n'a pas pu être entièrement annulé.
+
+    Des pages peuvent être restées dans un dossier provisoire caché : il faut
+    appeler :meth:`Journal.ranger_dossiers` pour les récupérer avant toute génération.
+    """
+
+    def __str__(self) -> str:
+        return self.args[0]
+
+
+#: Pourquoi la génération est refusée tant qu'il reste des dossiers provisoires.
+_PROVISOIRES = ("des pages sont restées dans un dossier provisoire après un changement "
+                "d'ordre interrompu. Fermez les photos et les dossiers ouverts, puis "
+                "rouvrez le journal (« Changer de journal… ») : elles seront récupérées. "
+                "Le journal ne peut pas être généré avant, car il lui manquerait ces pages.")
+
+
 # --------------------------------------------------------------------------- #
 # Utilitaires
 # --------------------------------------------------------------------------- #
+def _meme(a: Path, b: Path) -> bool:
+    """Vrai si ``a`` et ``b`` désignent le même dossier (Windows ignore la casse)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def _by_date(photos: list[Path]) -> list[Path]:
     """Trie des photos comme le journal : date EXIF, sinon date du fichier, puis nom."""
     from PIL import Image

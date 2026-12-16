@@ -409,3 +409,214 @@ def test_page_load_roundtrip_unchanged(tmp_path) -> None:
     j.ranger_dossiers()
     page = Page.load(root / "Activité 01")
     assert page.label == "Peinture" and [p.name for p in page.photos()] == ["x.jpg"]
+
+
+# --------------------------------------------------------------------------- #
+# Retours de la relecture : vrais motifs, double échec, noms approchés
+# --------------------------------------------------------------------------- #
+def test_foreign_folder_with_page_name_is_set_aside(tmp_path) -> None:
+    """« Activité 02 » créé à la main sans activite.toml : il ne bloque plus rien."""
+    root = tmp_path / "j"
+    _page_dir(root, "Activité 01", "Un")
+    _page_dir(root, "Activité 03", "Trois")
+    _photo(root / "Activité 02" / "IMG_1.jpg")
+    j = Journal(root)
+    result = j.ranger_dossiers()
+    assert result.erreur is None and result.avertir
+    assert _names(j) == ["Activité 01", "Activité 02"]
+    assert [p.label for p in j.activities] == ["Un", "Trois"]
+    aside = root / "Activité 02 (pas une page)"
+    assert (aside / "IMG_1.jpg").is_file()  # rien n'est effacé
+    assert result.mis_a_part == [("Activité 02", aside.name)]
+    text = result.message()
+    assert "pas une page" in text and "Rien n'a été effacé" in text
+    assert "fichier est ouvert" not in text
+
+
+def test_foreign_folder_does_not_block_move(tmp_path) -> None:
+    """Même sans remise en ordre préalable, ▲ Monter / ▼ Descendre fonctionnent."""
+    root = tmp_path / "j"
+    _page_dir(root, "Activité 01", "Un")
+    _page_dir(root, "Activité 03", "Trois")
+    (root / "Activité 02").mkdir()
+    j = Journal(root)
+    j.move(j.activities[1], -1)
+    assert [p.label for p in j.activities] == ["Trois", "Un"]
+    assert _names(j) == ["Activité 01", "Activité 02"]
+    assert j.mis_a_part == [("Activité 02", "Activité 02 (pas une page)")]
+    assert (root / "Activité 02 (pas une page)").is_dir()
+
+
+def test_open_error_gives_the_real_reason(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "j"
+    _page_dir(root, "Activité 01", "Un")
+    _page_dir(root, "Activité 03", "Trois")
+    before = _tree(root)
+
+    def broken(a, b):
+        raise OSError(5, "Erreur de lecture du disque")
+
+    monkeypatch.setattr(fichiers.os, "rename", broken)
+    result = Journal(root).ranger_dossiers()
+    monkeypatch.undo()
+    text = result.message()
+    assert result.erreur is not None and _tree(root) == before
+    assert "fichier est ouvert" not in text
+    assert "Erreur de lecture du disque" in text and "prochaine ouverture" in text
+
+
+def test_elision_in_messages(tmp_path, monkeypatch) -> None:
+    assert fichiers.de("enregistrer le journal") == "d'enregistrer le journal"
+    assert fichiers.de("ouvrir") == "d'ouvrir"
+    for action in ("supprimer la page « A »", "réordonner les pages", "retirer la photo « a »",
+                   "récupérer une page"):
+        assert fichiers.de(action) == "de " + action
+    text = str(FichierOccupe("enregistrer le journal", [fichiers.Path("journal.pdf")], []))
+    assert text.startswith("Impossible d'enregistrer le journal")
+    assert "de enregistrer" not in text
+    # Et dans le vrai parcours : génération refusée car le PDF est ouvert.
+    j = Journal.create(tmp_path / "j")
+    j.activities[0].values["titre"] = "T"
+    j.activities[0].add_photos([_photo(tmp_path / "src" / "a.jpg")])
+    j.pdf_path.write_bytes(b"ancien")
+    monkeypatch.setattr(fichiers, "est_libre", lambda p: p.name != "journal.pdf")
+    with pytest.raises(FichierOccupe, match="^Impossible d'enregistrer le journal"):
+        j.generate()
+
+
+def test_read_only_is_not_reported_as_open(tmp_path, monkeypatch) -> None:
+    pdf = tmp_path / "journal.pdf"
+    pdf.write_bytes(b"x")
+    real = os.access
+    monkeypatch.setattr(fichiers.os, "access",
+                        lambda p, mode: False if fichiers.Path(p) == pdf else real(p, mode))
+    with pytest.raises(FichierOccupe) as info:
+        fichiers.verifier_libres([pdf], "enregistrer le journal")
+    text = str(info.value)
+    assert info.value.lecture_seule == [pdf] and info.value.paths == []
+    assert "lecture seule" in text and "droits" in text and "journal.pdf" in text
+    assert "ouvert dans un autre programme" not in text
+    # Dossier protégé (droits insuffisants) : même message lors d'un déplacement.
+    folder = tmp_path / "Activité 01"
+    folder.mkdir()
+    monkeypatch.setattr(fichiers.os, "access",
+                        lambda p, mode: False if fichiers.Path(p) == tmp_path else real(p, mode))
+    text = str(fichiers.occupe("réordonner les pages", [folder]))
+    assert "lecture seule" in text and "ouvert dans un autre programme" not in text
+
+
+def test_gap_only_message_lists_the_renamings(tmp_path) -> None:
+    root = tmp_path / "j"
+    _page_dir(root, "Activité 01", "Un")
+    _page_dir(root, "Activité 03", "Trois")
+    text = Journal(root).ranger_dossiers().message()
+    assert "« Activité 03 » est devenu « Activité 02 »" in text
+    assert not any(a.endswith(":") and b == "" for a, b in
+                   zip(text.splitlines(), text.splitlines()[1:] + [""]))
+
+
+def test_ignored_folder_message_says_it_can_be_deleted(tmp_path) -> None:
+    j = Journal.create(tmp_path / "j")
+    _photo(j.root / "Photos de la sortie" / "IMG_1.jpg")
+    text = Journal(j.root).ranger_dossiers().message()
+    assert "« + Activité », puis « Ajouter des photos… »" in text
+    assert "vous pouvez supprimer ce dossier" in text
+
+
+def test_approximate_names_keep_their_number(tmp_path) -> None:
+    root = tmp_path / "j"
+    _page_dir(root, "Activite 12", "Douze")
+    _page_dir(root, "activite 3", "Trois")
+    _page_dir(root, "Activité 1", "Un")
+    _page_dir(root, "Activité 02", "Deux")
+    _page_dir(root, "Sortie", "Fin")
+    j = Journal(root)
+    result = j.ranger_dossiers()
+    assert [p.label for p in j.activities] == ["Un", "Deux", "Trois", "Douze", "Fin"]
+    assert _names(j) == [f"Activité {n:02d}" for n in range(1, 6)]
+    assert sorted(n for n, _ in result.manuels) == ["Activite 12", "Activité 1", "Sortie",
+                                                    "activite 3"]
+    text = result.message()
+    assert "à la main" in text and "« activite 3 » est devenu « Activité 03 »" in text
+    assert "placé à la fin du journal (page 5)" in text and not result.doubles
+
+
+def test_duplicate_numbers_stable_order_and_warning(tmp_path) -> None:
+    root = tmp_path / "j"
+    _page_dir(root, "Activité 01", "Un")
+    _page_dir(root, "Activité 02", "Deux")
+    _page_dir(root, "activite 2", "Deux bis")
+    _page_dir(root, "Activité 3", "Trois")
+    j = Journal(root)
+    result = j.ranger_dossiers()
+    # Doublon : tri naturel du nom complet (« activite 2 » avant « Activité 02 »).
+    assert [p.label for p in j.activities] == ["Un", "Deux bis", "Deux", "Trois"]
+    assert sorted(result.doubles) == ["Activité 02", "activite 2"]
+    assert result.message().count("numéro en double") == 2
+    again = Journal(root)
+    assert [p.label for p in again.activities] == ["Un", "Deux bis", "Deux", "Trois"]
+    assert again.ranger_dossiers().message() == ""
+
+
+def test_double_failure_never_loses_pages(tmp_path, monkeypatch) -> None:
+    """Un renommage échoue, puis son annulation aussi : les pages ne sont jamais
+    oubliées (génération refusée), puis sont récupérées avec un message juste."""
+    from journal.projet import RenommageInterrompu
+
+    j = Journal.create(tmp_path / "j")
+    j.activities[0].values["titre"] = "A"
+    j.activities[0].save()
+    j.add_activity("B")
+    third = j.add_activity("C")
+    for page in j.activities:
+        page.add_photos([_photo(tmp_path / "src" / f"{page.label}.jpg")])
+    # Appels 1-3 : C, A, B vers les noms provisoires ; 4-6 : 1er nom définitif
+    # refusé ; 7-9 : annulation, dont la 8e (page « A ») échoue aussi.
+    real = _flaky_rename(monkeypatch, {4, 5, 6, 8})
+    with pytest.raises(RenommageInterrompu, match="Aucune photo n'est perdue") as info:
+        j.move(third, -2)
+    assert "Rien n'a été modifié" not in str(info.value)  # ce serait faux ici
+    monkeypatch.setattr(fichiers.os, "rename", real)
+    assert [d.name for d in j.provisoires()] == [".renommage_1"]
+    reopened = Journal(j.root)
+    assert any("dossier provisoire" in msg for _p, msg in reopened.problems())
+    with pytest.raises(ValueError, match="dossier provisoire"):
+        reopened.generate()
+    assert not reopened.pdf_path.exists()  # jamais de journal incomplet
+    # L'application récupère aussitôt (comme à la réouverture).
+    result = reopened.ranger_dossiers()
+    assert [p.label for p in reopened.activities] == ["B", "C", "A"]
+    assert result.recuperes == [("A", "Activité 03")] and not result.manuels
+    text = result.message()
+    assert "interrompu" in text and "Aucune photo n'a été perdue" in text
+    assert "à la main" not in text
+    assert reopened.provisoires() == [] and not reopened.problems()
+    assert len(list(j.root.rglob("*.jpg"))) == 3
+
+
+def test_recovery_blocked_keeps_generation_blocked(tmp_path, monkeypatch) -> None:
+    j = Journal.create(tmp_path / "j")
+    hidden = _page_dir(j.root, ".renommage_0", "Perdue")
+    _photo(hidden / "photos" / "a.jpg")
+    _flaky_rename(monkeypatch, set(range(1, 100)))  # tout est bloqué
+    result = Journal(j.root).ranger_dossiers()
+    assert result.provisoires_restants == [".renommage_0"] and result.avertir
+    assert "ne peut pas être généré" in result.message()
+    assert any(page is None for page, _msg in Journal(j.root).problems())
+
+
+def test_remove_page_undo_failure_keeps_page_in_trash(tmp_path, monkeypatch) -> None:
+    from journal.projet import RenommageInterrompu
+
+    j = Journal.create(tmp_path / "j")
+    second = j.add_activity("B")
+    j.add_activity("C")
+    # 1 : page vers la corbeille ; 2-4 : « Activité 03 » bloquée ; 5 : retour refusé.
+    real = _flaky_rename(monkeypatch, {2, 3, 4, 5})
+    with pytest.raises(RenommageInterrompu, match="corbeille"):
+        j.remove_page(second)
+    monkeypatch.setattr(fichiers.os, "rename", real)
+    reopened = Journal(j.root)
+    assert [p.label for p in reopened.activities] == ["(activité sans titre)", "C"]
+    assert any(d.name.endswith("Activité 02") for d in j.trash.iterdir())
+    assert not reopened.provisoires()

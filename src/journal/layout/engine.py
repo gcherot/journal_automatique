@@ -19,6 +19,7 @@ from journal import textfit
 from journal.config import Config, PageConfig, ThemeConfig
 from journal.imaging.crop import compute_crop
 from journal.layout.justified import pack_justified
+from journal.loader import warn
 from journal.models import (
     Activity,
     Cover,
@@ -36,10 +37,15 @@ _TEXT_BOTTOM_MARGIN_MM = 4.0
 #: Écart minimal (mm) entre deux textes d'en-tête voisins (classe ↔ période…).
 _HEADER_GAP_MM = 6.0
 #: Taille minimale (pt) d'un texte d'en-tête réduit pour tenir à sa place ;
-#: en dessous, il passe plutôt sur deux lignes.
+#: en dessous, il passe plutôt à la ligne (autant de lignes que nécessaire).
 _HEADER_MIN_PT = 10.5
-#: Taille minimale (pt) des textes du haut de la couverture.
+#: Taille minimale (pt) des textes du haut de la couverture sur une seule ligne.
 _COVER_MIN_PT = 8.0
+#: Plancher (pt) des textes du haut de la couverture passés sur deux lignes.
+_COVER_FLOOR_PT = 7.0
+#: Nombre maximal de lignes d'un texte du haut de la couverture (place sous les
+#: filets) ; au-delà, même au plancher, le texte est raccourci avec « … ».
+_COVER_MAX_LINES = 2
 #: Remontée (mm) des textes du haut de la couverture quand ils passent sur deux lignes.
 _COVER_WRAP_RAISE_MM = 2.0
 #: Hauteur minimale (mm) laissée aux photos pleine largeur sous un texte long.
@@ -171,8 +177,10 @@ def _classe_periode(activity: Activity, h, theme: ThemeConfig) -> list[TextBlock
 
     Si les deux textes tiennent côte à côte à leur taille normale, rien ne change.
     Sinon, ils sont d'abord réduits ensemble (même taille, jusqu'à ``_HEADER_MIN_PT``) ;
-    si cela ne suffit pas, chacun reçoit une part de la largeur et passe sur deux
-    lignes. Les premières lignes gardent la même ligne de base.
+    si cela ne suffit pas, chacun reçoit une part de la largeur et passe à la ligne
+    (deux lignes ou plus selon sa longueur : l'en-tête d'une page d'activité a de la
+    place sous la classe et la période). Les premières lignes gardent la même ligne
+    de base.
     """
     classe, periode = activity.classe, activity.periode
     if not classe and not periode:
@@ -198,7 +206,8 @@ def _classe_periode(activity: Activity, h, theme: ThemeConfig) -> list[TextBlock
         wc, wp = widths(cut)
     if wc + wp > available:
         # Même réduits, ils ne tiennent pas : le plus court garde sa largeur s'il
-        # tient dans la moitié, l'autre prend le reste et passe sur deux lignes.
+        # tient dans la moitié, l'autre prend le reste et passe à la ligne (autant
+        # de lignes que nécessaire).
         half = available / 2
         if wc <= half:
             wp = available - wc
@@ -286,11 +295,18 @@ def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:
 def _cover_masthead(cover: Cover, c, theme: ThemeConfig) -> list[TextBlock]:
     """Ligne « école (gauche) · classe (centre) · période (droite) » sans chevauchement.
 
-    Si les trois textes tiennent à leur taille normale, rien ne change. Sinon, ils
-    sont réduits ensemble (jusqu'à ``_COVER_MIN_PT`` : sur la couverture, les filets
-    du bandeau sont juste en dessous, on réduit donc davantage avant de passer sur
-    deux lignes). En dernier recours, chacun reçoit un tiers de la largeur et passe
-    sur deux lignes.
+    Les filets du bandeau sont juste en dessous : aucun texte ne doit les toucher.
+
+    1. Si les trois textes tiennent sur une ligne à leur taille normale, rien ne
+       change ; sinon ils sont réduits ensemble, jusqu'à ``_COVER_MIN_PT``.
+    2. S'ils ne tiennent toujours pas, ils passent sur **deux lignes au plus**
+       (remontés de ``_COVER_WRAP_RAISE_MM``) : un texte court garde sa largeur, un
+       texte long reçoit toute la place laissée par les autres ; la taille descend
+       si besoin jusqu'au plancher ``_COVER_FLOOR_PT``.
+    3. Au-delà (texte de plus de 130 caractères environ, sans doute une erreur de
+       saisie), le texte est raccourci proprement avec « … » à la fin de la
+       deuxième ligne, et un avertissement le signale. Choix retenu plutôt qu'une
+       taille encore plus petite : un texte illisible n'aide pas les parents.
     """
     role = "cover_masthead"
     font = _role_font(role)
@@ -300,40 +316,111 @@ def _cover_masthead(cover: Cover, c, theme: ThemeConfig) -> list[TextBlock]:
              (cover.periode, right, c.periode_y_mm, "right")]
     items = [it for it in items if it[0]]
 
-    def boxes(size: float, width: float | None = None) -> list[tuple[float, float]]:
-        """Bords gauche / droit (mm) de chaque texte, à cette taille."""
+    def natural(text: str, size: float) -> float:
+        return textfit.text_width_mm(text, font, size) + 0.05
+
+    def spans_of(widths: list[float]) -> list[tuple[float, float]]:
+        """Bords gauche / droit (mm) de chaque texte, pour ces largeurs."""
         out = []
-        for text, x, _y, align in items:
-            w = width if width is not None else textfit.text_width_mm(text, font, size) + 0.05
+        for (_text, x, _y, align), w in zip(items, widths):
             out.append((x, x + w) if align == "left" else
                        (x - w / 2, x + w / 2) if align == "center" else (x - w, x))
         return out
 
     def fits(size: float) -> bool:
-        spans = boxes(size)
+        spans = spans_of([natural(it[0], size) for it in items])
         ok = all(a[1] + _HEADER_GAP_MM <= b[0] for a, b in zip(spans, spans[1:]))
         return ok and all(a >= left - 1e-6 and b <= right + 1e-6 for a, b in spans)
+
+    def allot(size: float) -> list[float]:
+        """Largeurs sur plusieurs lignes : part égale, puis la place libre aux longs."""
+        nat = [natural(it[0], size) for it in items]
+        aligns = [it[3] for it in items]
+        full = right - left
+        # Part égale valable quelle que soit la place des autres : la moitié pour
+        # école + période, sinon un tiers (la classe, centrée, déborde des deux côtés).
+        share = (full - _HEADER_GAP_MM) / 2 if aligns == ["left", "right"] \
+            else (full - 2 * _HEADER_GAP_MM) / 3
+        widths = [min(n, share) for n in nat]
+        for i in sorted(range(len(items)), key=lambda i: aligns[i] == "center"):
+            if nat[i] <= widths[i]:
+                continue  # texte court : il garde sa largeur
+            w = dict(zip(aligns, widths))
+            if aligns[i] == "left":
+                edge = center - w["center"] / 2 if "center" in w \
+                    else right - w.get("right", -_HEADER_GAP_MM)
+                room = edge - _HEADER_GAP_MM - left
+            elif aligns[i] == "right":
+                edge = center + w["center"] / 2 if "center" in w \
+                    else left + w.get("left", -_HEADER_GAP_MM)
+                room = right - edge - _HEADER_GAP_MM
+            else:
+                room = 2 * min(center - left - w.get("left", -_HEADER_GAP_MM) - _HEADER_GAP_MM,
+                               right - center - w.get("right", -_HEADER_GAP_MM)
+                               - _HEADER_GAP_MM)
+            widths[i] = max(widths[i], min(nat[i], room))
+        return widths
+
+    def lines(text: str, size: float, width: float) -> int:
+        return len(textfit.wrap_text(text, font, size, width * textfit.MM))
 
     normal = theme.size(role)
     size = normal
     while not fits(size) and size - 0.5 >= _COVER_MIN_PT:
         size -= 0.5
-    reduced = None if size == normal else size
+    texts = [it[0] for it in items]
     if fits(size):
-        spans = boxes(size)
-        shift = 0.0 if reduced is None else (normal - size) / textfit.MM
+        spans = spans_of([natural(t, size) for t in texts])
+        shift = 0.0 if size == normal else (normal - size) / textfit.MM
     else:
-        # Dernier recours : un tiers de la largeur chacun, sur deux lignes ; on
-        # remonte un peu le texte pour qu'il reste bien au-dessus du premier filet.
-        third = (right - left - 2 * _HEADER_GAP_MM) / 3
-        spans = [(left, left + third), (center - third / 2, center + third / 2),
-                 (right - third, right)]
-        spans = [spans[["left", "center", "right"].index(it[3])] for it in items]
+        # Deux lignes au plus, en réduisant jusqu'au plancher si besoin.
+        size = _COVER_MIN_PT
+        widths = allot(size)
+        while (any(lines(t, size, w) > _COVER_MAX_LINES for t, w in zip(texts, widths))
+               and size - 0.5 >= _COVER_FLOOR_PT):
+            size -= 0.5
+            widths = allot(size)
+        for k, (text, w) in enumerate(zip(texts, widths)):
+            if lines(text, size, w) > _COVER_MAX_LINES:
+                texts[k] = _shorten(text, font, size, w, _COVER_MAX_LINES)
+                quoi = {"left": "école", "center": "classe", "right": "période"}[items[k][3]]
+                warn(f"Couverture : texte trop long pour le haut de la page, raccourci par "
+                     f"« … » ({quoi} : « {_debut(text)} »). Raccourcissez ce texte.")
+        spans = spans_of(widths)
         shift = -_COVER_WRAP_RAISE_MM
+    reduced = None if size == normal else size
     blocks = []
-    for (text, x, y, align), (a, b) in zip(items, spans):
+    for text, (_t, x, y, align), (a, b) in zip(texts, items, spans):
         blocks.append(TextBlock(text, Rect(x, y + shift, b - a, 0.0), role, align, reduced))
     return blocks
+
+
+def _shorten(text: str, font: str, size: float, width_mm: float, max_lines: int) -> str:
+    """Raccourcit ``text`` (fin remplacée par « … ») pour tenir en ``max_lines`` lignes.
+
+    Coupe entre deux mots si possible, sinon au caractère (mot très long).
+    """
+    def ok(candidate: str) -> bool:
+        return len(textfit.wrap_text(candidate, font, size, width_mm * textfit.MM)) \
+            <= max_lines
+
+    words = text.split()
+    for m in range(len(words) - 1, 0, -1):
+        candidate = " ".join(words[:m]).rstrip(" ,;:-–") + "…"
+        if ok(candidate):
+            return candidate
+    flat = " ".join(words)
+    for k in range(len(flat) - 1, 0, -1):
+        candidate = flat[:k].rstrip() + "…"
+        if ok(candidate):
+            return candidate
+    return "…"
+
+
+def _debut(text: str, max_words: int = 5) -> str:
+    """Premiers mots d'un texte, pour un avertissement."""
+    words = text.split()
+    return " ".join(words[:max_words]) + ("…" if len(words) > max_words else "")
 
 
 def build_cover_layout(

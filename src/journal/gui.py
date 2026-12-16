@@ -33,7 +33,7 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageOps, ImageTk
 
 from journal.fichiers import FichierOccupe
-from journal.projet import Journal, Page
+from journal.projet import Journal, Page, RenommageInterrompu
 
 #: Fichier mémorisant le dernier journal ouvert (dans le dossier personnel).
 _SETTINGS = Path.home() / ".journal_de_classe.json"
@@ -576,8 +576,10 @@ class App(tk.Tk):
             self.journal.move(page, delta)
         except OSError as exc:
             self.show_busy(exc)
-            self.journal.reload()
+            self._recharger()
             page = next((p for p in self.journal.pages if p.folder == page.folder), page)
+        else:
+            self._signaler_mis_a_part()
         self._refresh_list(select=self.journal.pages.index(page)
                            if page in self.journal.pages else 0)
 
@@ -595,12 +597,37 @@ class App(tk.Tk):
             self.journal.remove_page(page)
         except OSError as exc:
             self.show_busy(exc)
-            self.journal.reload()
+            self._recharger()
+        else:
+            self._signaler_mis_a_part()
         self._refresh_list(select=max(0, index - 1))
+
+    def _recharger(self) -> None:
+        """Relit le journal après un échec, sans jamais perdre de page de vue.
+
+        Si un renommage n'a pas pu être annulé, des pages sont restées dans un dossier
+        provisoire caché : on les récupère aussitôt (sinon elles disparaîtraient de la
+        liste et manqueraient au journal généré).
+        """
+        if self.journal.provisoires():
+            message = self.journal.ranger_dossiers().message()
+            if message:
+                messagebox.showwarning(_TITLE, message, parent=self)
+        else:
+            self.journal.reload()
+
+    def _signaler_mis_a_part(self) -> None:
+        """Prévient si un dossier étranger a été renommé pour libérer le nom d'une page."""
+        if self.journal.mis_a_part:
+            lignes = [f"• « {old} » s'appelle maintenant « {new} »"
+                      for old, new in self.journal.mis_a_part]
+            messagebox.showinfo(_TITLE, "Un dossier qui n'est pas une page du journal "
+                                "portait le nom d'une page : il a été renommé. Rien n'a "
+                                "été effacé.\n\n" + "\n".join(lignes), parent=self)
 
     def show_busy(self, exc: Exception) -> None:
         """Explique qu'un fichier ouvert ailleurs empêche l'opération (rien n'a changé)."""
-        if isinstance(exc, FichierOccupe):
+        if isinstance(exc, (FichierOccupe, RenommageInterrompu)):
             messagebox.showwarning(_TITLE, str(exc))
         else:
             messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
@@ -613,6 +640,9 @@ class App(tk.Tk):
             return
         if not self._save_current():
             return
+        if self.journal.provisoires():  # incident précédent : on récupère d'abord
+            self._recharger()
+            self._refresh_list(select=0)
         problems = self.journal.problems()
         if problems:
             lines = [f"• {page.label if page else 'Journal'} : {msg}" for page, msg in problems]

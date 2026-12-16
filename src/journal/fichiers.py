@@ -32,33 +32,65 @@ _ESSAIS = 3
 _PAUSE_S = 0.3
 
 
+#: Initiales qui demandent l'élision de « de » (« d'enregistrer »).
+_VOYELLES = set("aeiouyàâäéèêëîïôöùûü")
+
+
+def de(action: str) -> str:
+    """« de » élidé devant une voyelle : « d'enregistrer », « de supprimer »."""
+    return "d'" + action if action[:1].lower() in _VOYELLES else "de " + action
+
+
 class FichierOccupe(OSError):
-    """Une opération est impossible car des fichiers sont ouverts ailleurs."""
+    """Une opération est impossible car des fichiers sont ouverts ailleurs.
+
+    Sert aussi quand des fichiers sont en **lecture seule** (ou que les droits
+    manquent) : ``lecture_seule`` les liste, et le message le dit, au lieu de
+    parler à tort d'un fichier ouvert.
+    """
 
     def __init__(self, action: str, paths: list[Path], programmes: list[str],
-                 message: str = "") -> None:
+                 message: str = "", lecture_seule: list[Path] | None = None) -> None:
         self.action = action
         self.paths = [Path(p) for p in paths]
         self.programmes = programmes
+        self.lecture_seule = [Path(p) for p in lecture_seule or []]
         if message:  # cas particulier, expliqué par l'appelant
             super().__init__(message)
             return
+        debut = f"Impossible {de(action)}"
+        lignes: list[str] = []
         if self.paths:
-            lignes = [f"Impossible de {action} : un fichier est ouvert dans un autre programme."]
+            lignes.append(f"{debut} : un fichier est ouvert dans un autre programme.")
+        elif self.lecture_seule:
+            lignes.append(f"{debut} : un fichier ou un dossier est en lecture seule, ou "
+                          "vous n'avez pas les droits pour le modifier.")
         else:
-            lignes = [f"Impossible de {action} : une photo ou un dossier du journal est "
-                      "probablement ouvert dans un autre programme (visionneuse de photos, "
-                      "Explorateur de fichiers…)."]
+            lignes.append(f"{debut} : une photo ou un dossier du journal est probablement "
+                          "ouvert dans un autre programme (visionneuse de photos, "
+                          "Explorateur de fichiers…).")
         if programmes:
             lignes.append("Programme(s) à fermer : " + ", ".join(programmes) + ".")
         if self.paths:
-            noms = [p.name for p in self.paths[:5]] + (["…"] if len(self.paths) > 5 else [])
-            lignes.append("Fichier(s) concerné(s) : " + ", ".join(noms) + ".")
-        lignes.append("Fermez-le(s), puis réessayez. Rien n'a été modifié.")
+            lignes.append("Fichier(s) concerné(s) : " + _noms(self.paths) + ".")
+        if self.lecture_seule:
+            lignes.append("En lecture seule (ou droits insuffisants) : "
+                          + _noms(self.lecture_seule) + ".")
+        if self.paths or not self.lecture_seule:
+            lignes.append("Fermez-le(s), puis réessayez. Rien n'a été modifié.")
+        if self.lecture_seule:
+            lignes.append("Décochez « Lecture seule » (clic droit, puis Propriétés), ou "
+                          "copiez le journal dans un dossier où vous pouvez écrire (par "
+                          "exemple « Documents »), puis réessayez. Rien n'a été modifié.")
         super().__init__("\n".join(lignes))
 
     def __str__(self) -> str:  # le message seul, sans « [Errno …] »
         return self.args[0]
+
+
+def _noms(paths: list[Path]) -> str:
+    """Noms des 5 premiers fichiers, pour un message."""
+    return ", ".join([p.name for p in paths[:5]] + (["…"] if len(paths) > 5 else []))
 
 
 # --------------------------------------------------------------------------- #
@@ -204,11 +236,16 @@ def _fichiers_de(path: Path) -> list[Path]:
 # Vérifications et déplacements « tout ou rien »
 # --------------------------------------------------------------------------- #
 def est_libre(path: Path) -> bool:
-    """Vrai si ``path`` peut être remplacé (fichier absent, ou pas verrouillé ailleurs)."""
+    """Vrai si ``path`` n'est pas verrouillé par un autre programme (ou est absent).
+
+    Un fichier en lecture seule n'est pas « verrouillé » : voir :func:`en_lecture_seule`.
+    """
     path = Path(path)
     if not path.is_file():
         return True
     try:
+        if not os.access(path, os.W_OK):
+            return True  # lecture seule : autre cause, signalée à part
         # Ouvrir en écriture sans rien modifier : échoue si un programme le verrouille.
         with open(path, "r+b"):
             pass
@@ -219,23 +256,43 @@ def est_libre(path: Path) -> bool:
         return True
 
 
+def en_lecture_seule(path: Path) -> bool:
+    """Vrai si ``path`` existe mais ne peut pas être modifié, déplacé ou remplacé
+    faute de droits : fichier « Lecture seule », ou dossier qui le contient protégé.
+
+    Sous Windows, ``os.access`` lit l'attribut « Lecture seule » des fichiers.
+    """
+    path = Path(path)
+    if not path.exists():
+        return False
+    if path.is_file() and not os.access(path, os.W_OK):
+        return True
+    return not os.access(path.parent, os.W_OK)
+
+
 def verifier_libres(paths: list[Path], action: str) -> None:
-    """Lève :class:`FichierOccupe` si l'un des fichiers ``paths`` est verrouillé ailleurs."""
-    occupes = [Path(p) for p in paths if not est_libre(p)]
-    if occupes:
-        raise FichierOccupe(action, occupes, programmes_utilisant(occupes))
+    """Lève :class:`FichierOccupe` si l'un des fichiers ``paths`` est verrouillé ailleurs
+    ou ne peut pas être remplacé (lecture seule, droits insuffisants)."""
+    paths = [Path(p) for p in paths]
+    proteges = [p for p in paths if en_lecture_seule(p)]
+    occupes = [p for p in paths if p not in proteges and not est_libre(p)]
+    if occupes or proteges:
+        raise FichierOccupe(action, occupes, programmes_utilisant(occupes),
+                            lecture_seule=proteges)
 
 
 def occupe(action: str, paths: list[Path]) -> FichierOccupe:
     """Construit l'erreur :class:`FichierOccupe` pour ``paths`` (fichiers ou dossiers).
 
     Cherche, parmi les fichiers concernés, ceux qui sont ouverts et les programmes
-    qui les tiennent.
+    qui les tiennent. Si rien n'est ouvert mais que des fichiers ou dossiers sont en
+    lecture seule, c'est ce que dit le message.
     """
     fichiers = [f for p in paths for f in _fichiers_de(p)]
-    ouverts = fichiers_ouverts(fichiers)
+    proteges = [Path(p) for p in paths if en_lecture_seule(p)]
+    ouverts = fichiers_ouverts([f for f in fichiers if f not in proteges])
     programmes = programmes_utilisant(ouverts or fichiers[:_MAX_FICHIERS_INSPECTES])
-    return FichierOccupe(action, ouverts, programmes)
+    return FichierOccupe(action, ouverts, programmes, lecture_seule=proteges)
 
 
 def deplacer(src: Path, dest: Path, action: str) -> Path:
