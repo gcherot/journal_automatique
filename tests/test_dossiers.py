@@ -155,7 +155,8 @@ def test_hand_renamed_folder_warns_and_goes_last(tmp_path) -> None:
     text = result.message()
     assert "à la main" in text and "déconseillé" in text
     assert "« ▲ Monter », « ▼ Descendre » et « + Activité »" in text
-    assert "« Sortie au zoo » est devenu « Activité 05 », placé à la fin du journal" in text
+    assert "« Sortie au zoo » (page « Les animaux ») → « Activité 05 », placé à la fin " \
+        "(page 5)" in text
     # Rien n'est perdu : toujours 5 pages, relues depuis le disque.
     assert len(Journal(root).activities) == 5
 
@@ -537,8 +538,8 @@ def test_approximate_names_keep_their_number(tmp_path) -> None:
     assert sorted(n for n, _ in result.manuels) == ["Activite 12", "Activité 1", "Sortie",
                                                     "activite 3"]
     text = result.message()
-    assert "à la main" in text and "« activite 3 » est devenu « Activité 03 »" in text
-    assert "placé à la fin du journal (page 5)" in text and not result.doubles
+    assert "à la main" in text and "« activite 3 » (page « Trois ») → « Activité 03 »" in text
+    assert "placé à la fin (page 5)" in text and not result.doubles
 
 
 def test_duplicate_numbers_stable_order_and_warning(tmp_path) -> None:
@@ -620,3 +621,20 @@ def test_remove_page_undo_failure_keeps_page_in_trash(tmp_path, monkeypatch) -> 
     assert [p.label for p in reopened.activities] == ["(activité sans titre)", "C"]
     assert any(d.name.endswith("Activité 02") for d in j.trash.iterdir())
     assert not reopened.provisoires()
+
+
+def test_messages_fit_a_small_screen(tmp_path) -> None:
+    """30 dossiers problématiques de chaque sorte : le message reste court
+    (fenêtre et bouton OK visibles sur un portable de 768 px de haut)."""
+    root = tmp_path / "j"
+    for k in range(30):
+        _page_dir(root, f"Sortie {k}", f"Page {k}")  # nom non reconnu
+        _page_dir(root, f".renommage_{k}", f"Perdue {k}")  # renommage interrompu
+        _photo(root / f"Photos {k}" / "a.jpg")  # dossier de photos sans page
+    result = Journal(root).ranger_dossiers()
+    assert len(result.manuels) == 30 and len(result.recuperes) == 30
+    assert len(result.ignores) == 30
+    lines = result.message().splitlines()
+    assert len(lines) <= 30, "\n".join(lines)
+    assert sum("… et 26 autres" in line for line in lines) == 3
+    assert max(len(line) for line in lines) <= 220

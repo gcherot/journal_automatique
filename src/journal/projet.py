@@ -311,61 +311,56 @@ class Rangement:
             lignes.append("Un changement de l'ordre des pages avait été interrompu (fichier "
                           "ouvert, ordinateur éteint…). Les pages concernées ont été "
                           "retrouvées et placées à la fin du journal :")
-            lignes += [f"   • page « {label or 'sans accroche'} » (dossier « {nom} »)"
-                       for label, nom in self.recuperes]
+            lignes += _liste([f"page « {label or 'sans accroche'} » (dossier « {nom} »)"
+                              for label, nom in self.recuperes])
             lignes.append("Aucune photo n'a été perdue. Vérifiez leur place et déplacez-les "
                           "avec « ▲ Monter » / « ▼ Descendre » si besoin.")
         if self.provisoires_restants:
             if lignes:
                 lignes.append("")
             lignes.append("Certaines pages sont encore rangées dans un dossier provisoire, "
-                          "car un fichier est ouvert : "
-                          + ", ".join(f"« {n} »" for n in self.provisoires_restants) + ".")
+                          f"car un fichier est ouvert ({len(self.provisoires_restants)} "
+                          "dossier(s) caché(s) « .renommage_… »).")
             lignes.append("Fermez les photos et les dossiers ouverts, puis rouvrez le journal "
                           "(« Changer de journal… »). En attendant, le journal ne peut pas "
                           "être généré : ces pages y manqueraient.")
         return "\n".join(lignes)
 
     def _msg_manuels(self) -> str:
-        conseil = ("Il est déconseillé de renommer ou de créer les dossiers à la main. "
-                   "Pour changer l'ordre des pages ou en ajouter une, utilisez les "
-                   "boutons « ▲ Monter », « ▼ Descendre » et « + Activité » de "
-                   "l'application.")
+        conseil = ("Il est déconseillé de renommer ou de créer les dossiers à la main : "
+                   "utilisez plutôt les boutons « ▲ Monter », « ▼ Descendre » et "
+                   "« + Activité » de l'application.")
         lignes: list[str] = []
         if self.manuels:
-            lignes.append("Certains dossiers du journal ont été renommés ou créés à la main :")
+            # Une seule liste : chaque dossier et ce qu'il est devenu.
+            nouveaux = dict(self.renommages) if self.erreur is None else {}
+            fin = {old: num for old, _new, num in self.a_la_fin}
+            lignes.append("Certains dossiers du journal ont été renommés ou créés à la main"
+                          + (" ; ils ont été remis en ordre :" if nouveaux else " :"))
+            items = []
             for nom, label in self.manuels:
-                ligne = f"   • « {nom} »" + (f" (page « {label} »)" if label else "")
+                item = f"« {nom} »" + (f" (page « {label} »)" if label else "")
                 if nom in self.doubles:
-                    ligne += " : numéro en double"
-                lignes.append(ligne)
+                    item += ", numéro en double"
+                if nom in nouveaux:
+                    item += f" → « {nouveaux[nom]} »"
+                if nom in fin:
+                    item += f", placé à la fin (page {fin[nom]})"
+                items.append(item)
+            lignes += _liste(items)
             if self.trous:
                 lignes.append("   • la numérotation des dossiers « Activité » n'était pas suivie")
-            lignes += ["", conseil]
             if self.erreur is None:
-                concernes = {nom for nom, _label in self.manuels}
-                fin = {old: num for old, _new, num in self.a_la_fin}
-                faits = []
-                for old, new in self.renommages:
-                    if old in fin:
-                        faits.append(f"   • « {old} » est devenu « {new} », placé à la fin "
-                                     f"du journal (page {fin[old]})")
-                    elif old in concernes:
-                        faits.append(f"   • « {old} » est devenu « {new} »")
-                if faits:
-                    lignes += ["", "Les dossiers ont été remis en ordre :", *faits]
-                    lignes.append("Les autres pages gardent leur ordre (les dossiers sont "
-                                  "simplement renumérotés).")
-                else:
-                    lignes += ["", "L'ordre des pages n'a pas changé."]
+                lignes.append("Les autres pages gardent leur ordre.")
+            lignes.append(conseil)
         elif self.trous:
             lignes.append("La numérotation des dossiers « Activité » n'était pas suivie "
                           "(un dossier a sans doute été supprimé ou renommé à la main).")
             if self.erreur is None and self.renommages:
                 lignes.append("Ils ont été renumérotés, sans changer l'ordre des pages :")
-                lignes += [f"   • « {old} » est devenu « {new} »"
-                           for old, new in self.renommages]
-            lignes += ["", conseil]
+                lignes += _liste([f"« {old} » est devenu « {new} »"
+                                  for old, new in self.renommages])
+            lignes.append(conseil)
         elif self.ancien_format and self.erreur is None and self.renommages:
             lignes.append("Les dossiers des activités ont été renommés « Activité 01 », "
                           "« Activité 02 »… pour les retrouver plus facilement dans "
@@ -375,11 +370,10 @@ class Rangement:
     def _msg_mis_a_part(self) -> str:
         if not self.mis_a_part:
             return ""
-        lignes = ["Ces dossiers portaient le nom d'une page, mais ne sont pas des pages du "
-                  "journal (ils ne contiennent pas de fichier « activite.toml ») : ils ont "
-                  "été renommés pour laisser la place aux pages. Rien n'a été effacé."]
-        lignes += [f"   • « {old} » s'appelle maintenant « {new} »"
-                   for old, new in self.mis_a_part]
+        lignes = ["Ces dossiers portaient le nom d'une page sans en être une (pas de "
+                  "fichier « activite.toml ») : ils ont été renommés pour laisser la place "
+                  "aux pages. Rien n'a été effacé."]
+        lignes += _liste([f"« {old} » → « {new} »" for old, new in self.mis_a_part])
         return "\n".join(lignes)
 
     def _msg_erreur(self) -> str:
@@ -395,7 +389,7 @@ class Rangement:
         lignes = ["Ces dossiers contiennent des photos mais ne sont pas des pages du "
                   "journal (ils ont été créés à la main) : leurs photos n'apparaissent "
                   "pas dans le journal."]
-        lignes += [f"   • « {nom} »" for nom in self.ignores]
+        lignes += _liste([f"« {nom} »" for nom in self.ignores])
         lignes.append("Pour les ajouter : « + Activité », puis « Ajouter des photos… ». "
                       "Une fois les photos placées dans une activité, vous pouvez supprimer "
                       "ce dossier : ce message ne s'affichera plus.")
@@ -562,8 +556,9 @@ class Journal:
         """
         if not self.root.is_dir():
             return []
-        return sorted(d for d in self.root.iterdir()
-                      if d.is_dir() and d.name.startswith(_TEMP_PREFIX))
+        return sorted((d for d in self.root.iterdir()
+                       if d.is_dir() and d.name.startswith(_TEMP_PREFIX)),
+                      key=lambda d: cle_naturelle(d.name))
 
     def _recuperer_provisoires(self) -> list[Path]:
         """Rend visibles les dossiers provisoires d'un renommage interrompu.
@@ -825,6 +820,20 @@ _PROVISOIRES = ("des pages sont restées dans un dossier provisoire après un ch
 # --------------------------------------------------------------------------- #
 # Utilitaires
 # --------------------------------------------------------------------------- #
+#: Nombre maximal d'éléments d'une liste dans un message : la fenêtre doit tenir
+#: sur un petit écran (portable de 768 px de haut), bouton OK compris.
+MAX_LISTE = 4
+
+
+def _liste(items: list[str], max_items: int = MAX_LISTE) -> list[str]:
+    """Lignes « • … » d'une liste, limitée à ``max_items`` (« … et N autres »)."""
+    lignes = [f"   • {item}" for item in items[:max_items]]
+    reste = len(items) - max_items
+    if reste > 0:
+        lignes.append(f"   • … et {reste} autre{'s' if reste > 1 else ''}")
+    return lignes
+
+
 def _meme(a: Path, b: Path) -> bool:
     """Vrai si ``a`` et ``b`` désignent le même dossier (Windows ignore la casse)."""
     try:

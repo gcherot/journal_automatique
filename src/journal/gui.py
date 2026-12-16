@@ -29,6 +29,7 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from PIL import Image, ImageOps, ImageTk
 
@@ -74,6 +75,62 @@ def _load_settings() -> dict:
 def _save_settings(data: dict) -> None:
     with contextlib.suppress(OSError):
         _SETTINGS.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def message_long(parent: tk.Misc, text: str, warning: bool = True) -> None:
+    """Affiche un message qui peut être long, sans jamais dépasser de l'écran.
+
+    Fenêtre à la hauteur limitée (texte défilant si besoin) dont le bouton OK reste
+    toujours visible, même sur un portable de 768 px de haut. Un message court passe
+    par la fenêtre habituelle du système.
+    """
+    if len(text) <= 500 and text.count("\n") < 10:
+        show = messagebox.showwarning if warning else messagebox.showinfo
+        show(_TITLE, text, parent=parent)
+        return
+    win = tk.Toplevel(parent)
+    win.title(_TITLE)
+    win.transient(parent)
+    win.resizable(True, True)
+    # Bouton d'abord, en bas : il garde sa place quelle que soit la longueur du texte.
+    bottom = ttk.Frame(win, padding=(12, 6, 12, 12))
+    bottom.pack(side="bottom", fill="x")
+    ok = ttk.Button(bottom, text="OK", command=win.destroy)
+    ok.pack(side="right")
+    body = ttk.Frame(win, padding=(12, 12, 12, 0))
+    body.pack(side="top", fill="both", expand=True)
+    icon = "::tk::icons::warning" if warning else "::tk::icons::information"
+    with contextlib.suppress(tk.TclError):
+        ttk.Label(body, image=icon).pack(side="left", anchor="n", padx=(0, 10))
+    scroll = ttk.Scrollbar(body, orient="vertical")
+    box = tk.Text(body, wrap="word", width=70, relief="flat", borderwidth=0,
+                  background=win.cget("background"), font="TkDefaultFont",
+                  yscrollcommand=scroll.set)
+    scroll.configure(command=box.yview)
+    box.insert("1.0", text)
+    box.configure(state="disabled")
+    # Hauteur : le texte entier s'il est court, sinon au plus la moitié de l'écran.
+    box.pack(side="left", fill="both", expand=True)
+    win.update_idletasks()
+    counted = box.count("1.0", "end", "displaylines")
+    lines = counted[0] if isinstance(counted, tuple) else (counted or text.count("\n") + 1)
+    line_px = max(14, tkfont.nametofont("TkDefaultFont").metrics("linespace"))
+    max_lines = max(8, (win.winfo_screenheight() // 2) // line_px)
+    box.configure(height=min(max_lines, max(lines, 6)))
+    scroll.pack(side="right", fill="y", before=box)
+    win.bind("<Return>", lambda _e: win.destroy())
+    win.bind("<Escape>", lambda _e: win.destroy())
+    win.update_idletasks()
+    # Centrée sur la fenêtre principale, sans sortir de l'écran.
+    x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2
+    y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_reqheight()) // 3
+    x = max(0, min(x, win.winfo_screenwidth() - win.winfo_reqwidth()))
+    y = max(0, min(y, win.winfo_screenheight() - win.winfo_reqheight() - 40))
+    win.geometry(f"+{x}+{y}")
+    ok.focus_set()
+    with contextlib.suppress(tk.TclError):
+        win.grab_set()
+    parent.wait_window(win)
 
 
 def _make_thumbnail(path: Path) -> Image.Image:
@@ -501,9 +558,8 @@ class App(tk.Tk):
         message = rangement.message()
         if message:
             # Après l'affichage de la fenêtre, pour que le message apparaisse devant.
-            show = messagebox.showwarning if rangement.avertir or rangement.erreur \
-                else messagebox.showinfo
-            self.after(200, lambda: show(_TITLE, message, parent=self))
+            warning = rangement.avertir
+            self.after(200, lambda: message_long(self, message, warning))
 
     # -- Pages --------------------------------------------------------------- #
     def _refresh_list(self, select: int | None = None) -> None:
@@ -612,7 +668,7 @@ class App(tk.Tk):
         if self.journal.provisoires():
             message = self.journal.ranger_dossiers().message()
             if message:
-                messagebox.showwarning(_TITLE, message, parent=self)
+                message_long(self, message)
         else:
             self.journal.reload()
 
@@ -620,7 +676,9 @@ class App(tk.Tk):
         """Prévient si un dossier étranger a été renommé pour libérer le nom d'une page."""
         if self.journal.mis_a_part:
             lignes = [f"• « {old} » s'appelle maintenant « {new} »"
-                      for old, new in self.journal.mis_a_part]
+                      for old, new in self.journal.mis_a_part[:4]]
+            if len(self.journal.mis_a_part) > 4:
+                lignes.append(f"• … et {len(self.journal.mis_a_part) - 4} autre(s)")
             messagebox.showinfo(_TITLE, "Un dossier qui n'est pas une page du journal "
                                 "portait le nom d'une page : il a été renommé. Rien n'a "
                                 "été effacé.\n\n" + "\n".join(lignes), parent=self)
@@ -645,7 +703,10 @@ class App(tk.Tk):
             self._refresh_list(select=0)
         problems = self.journal.problems()
         if problems:
-            lines = [f"• {page.label if page else 'Journal'} : {msg}" for page, msg in problems]
+            lines = [f"• {page.label if page else 'Journal'} : {msg}"
+                     for page, msg in problems[:8]]
+            if len(problems) > 8:
+                lines.append(f"• … et {len(problems) - 8} autre(s) problème(s)")
             messagebox.showwarning(_TITLE, "Le journal n'est pas encore complet :\n\n"
                                    + "\n".join(lines))
             first = problems[0][0]
