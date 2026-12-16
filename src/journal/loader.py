@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from journal.config import read_toml
+from journal.fichiers import cle_naturelle
 from journal.models import Activity, Cover
 
 #: Nom du fichier descriptif d'une activité.
@@ -43,7 +44,8 @@ def find_activity_dirs(path: Path) -> list[Path]:
 
     - Si ``path`` contient lui-même un ``activite.toml`` → une seule activité.
     - Sinon, ``path`` est traité comme un dossier parent : ses sous-dossiers
-      directs contenant un ``activite.toml`` sont retournés, triés par nom.
+      directs contenant un ``activite.toml`` sont retournés, triés par nom
+      (tri naturel : « Activité 2 » avant « Activité 10 »).
 
     Raises:
         FileNotFoundError: Si ``path`` n'existe pas.
@@ -54,7 +56,9 @@ def find_activity_dirs(path: Path) -> list[Path]:
     if (path / ACTIVITY_FILE).is_file():
         return [path]
     found = []
-    for d in sorted(path.iterdir()):
+    # Tri « naturel » : « Activité 2 » avant « Activité 10 ». L'ordre des pages ne
+    # dépend QUE du nom des dossiers, jamais de la date des photos.
+    for d in sorted(path.iterdir(), key=lambda d: cle_naturelle(d.name)):
         if not d.is_dir() or d.name.startswith("."):
             continue
         if (d / ACTIVITY_FILE).is_file():

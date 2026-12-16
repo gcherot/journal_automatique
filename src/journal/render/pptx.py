@@ -90,8 +90,8 @@ class PptxRenderer(Renderer):
                 shape.line.fill.background()
             shape.shadow.inherit = False
 
-        def style_run(run, role: str) -> None:
-            run.font.size = Pt(self.theme.size(role))
+        def style_run(run, role: str, size_pt: float | None = None) -> None:
+            run.font.size = Pt(size_pt or self.theme.size(role))
             run.font.name = font_name(role)
             run.font.bold = role in _BOLD_ROLES
             run.font.color.rgb = rgb(role)
@@ -107,7 +107,7 @@ class PptxRenderer(Renderer):
         def add_simple_text(block: TextBlock) -> None:
             r = block.rect_mm
             if block.align == "right":
-                w = _RIGHT_BOX_W_MM
+                w = r.w + 2.0 if r.w > 0 else _RIGHT_BOX_W_MM
                 x = r.x - w
             elif block.align == "center":
                 w = r.w if r.w > 0 else _CENTER_BOX_W_MM
@@ -124,7 +124,7 @@ class PptxRenderer(Renderer):
                 p.alignment = align_map.get(block.align, PP_ALIGN.LEFT)
                 run = p.add_run()
                 run.text = line
-                style_run(run, block.role)
+                style_run(run, block.role, block.size_pt)
 
         def add_intro(title_block: TextBlock | None, desc_block: TextBlock | None) -> None:
             anchor = title_block or desc_block

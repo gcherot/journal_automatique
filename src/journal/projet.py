@@ -8,14 +8,16 @@ aussi être produit par les lanceurs ou la ligne de commande, et inversement :
 
     Mon journal/
     ├── 00_couverture/     couverture.toml + photos/ (+ logo, photo ronde)
-    ├── 01_lecture/        activite.toml + photos/
-    ├── 02_jardinage/      activite.toml + photos/
+    ├── Activité 1/        activite.toml + photos/
+    ├── Activité 2/        activite.toml + photos/
     ├── .corbeille/        pages et photos retirées (récupérables)
     ├── journal.pdf        ← généré
     └── journal.pptx       ← généré
 
-L'ordre des pages est celui des numéros en tête des noms de dossiers ; réordonner
-les pages renomme donc les dossiers.
+Les dossiers d'activités s'appellent « Activité 1 », « Activité 2 »… : l'ordre
+des pages du journal est celui de ces numéros (jamais la date des photos).
+Réordonner les pages renomme donc les dossiers. À l'intérieur d'une page, les
+photos sont rangées par date de prise de vue.
 
 Rien n'est jamais effacé : une page ou une photo retirée part dans ``.corbeille``.
 Les photos ajoutées sont **copiées** (l'original reste en place) en conservant
@@ -24,16 +26,24 @@ leur date, ce qui préserve l'ordre chronologique.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import shutil
-import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 from journal.config import read_toml
+from journal.fichiers import (
+    FichierOccupe,
+    cle_naturelle,
+    deplacer,
+    meme_contenu,
+    verifier_libres,
+)
 from journal.loader import ACTIVITY_FILE, COVER_FILE, SUPPORTED_IMAGE_SUFFIXES
 
 #: Sous-dossier des photos d'une page.
@@ -42,6 +52,8 @@ PHOTOS_DIR = "photos"
 TRASH_DIR = ".corbeille"
 #: Nom du dossier de couverture.
 COVER_FOLDER = "00_couverture"
+#: Nom des dossiers d'activités : « Activité 1 », « Activité 2 »…
+ACTIVITY_FOLDER = "Activité {n}"
 #: Nom des fichiers générés, dans le dossier du journal.
 PDF_NAME = "journal.pdf"
 
@@ -169,18 +181,26 @@ class Page:
     def add_photos(self, sources: list[Path]) -> list[Path]:
         """Copie des photos dans la page (les originaux ne bougent pas).
 
-        Une photo du même nom déjà présente n'est pas écrasée : la copie reçoit
-        un suffixe (``IMG_0001 (2).jpg``). Les formats inconnus sont ignorés.
+        Une photo **déjà présente dans la page** (même contenu) n'est pas copiée une
+        seconde fois : ajouter deux fois les mêmes photos ne crée pas de doublons.
+        Une photo différente portant le même nom reçoit un suffixe
+        (``IMG_0001 (2).jpg``). Les formats inconnus sont ignorés.
 
         Returns:
-            Les chemins des copies créées.
+            Les chemins des copies créées (sans les photos déjà présentes).
         """
         self.photos_dir.mkdir(parents=True, exist_ok=True)
         added: list[Path] = []
+        existing = self.photos()
         for src in sources:
             src = Path(src)
             if not src.is_file() or src.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
                 continue
+            if any(
+                p.stat().st_size == src.stat().st_size and meme_contenu(p, src)
+                for p in existing + added
+            ):
+                continue  # déjà dans la page : pas de doublon
             dest = _unique_path(self.photos_dir / src.name)
             shutil.copy2(src, dest)  # copy2 garde la date : utile au tri chronologique
             added.append(dest)
@@ -190,8 +210,7 @@ class Page:
         """Retire une photo de la page (déplacée dans la corbeille du journal)."""
         trash.mkdir(parents=True, exist_ok=True)
         dest = _unique_path(trash / f"{self.folder.name}__{photo.name}")
-        shutil.move(str(photo), dest)
-        return dest
+        return deplacer(photo, dest, f"retirer la photo « {photo.name} »")
 
     def set_special_image(self, key: str, source: Path | None) -> None:
         """Choisit le logo (``logo``) ou l'avatar (``photo_ronde``) de la couverture.
@@ -250,19 +269,34 @@ class Journal:
         if journal.cover is None:
             journal.add_cover()
         if not journal.activities:
-            journal.add_activity("Nouvelle activité")
+            journal.add_activity("")
         return journal
 
     def reload(self) -> None:
         """Relit les pages depuis le disque (couverture d'abord, puis par nom)."""
         pages = []
-        for d in sorted(self.root.iterdir()) if self.root.is_dir() else []:
+        folders = sorted(self.root.iterdir(), key=lambda d: cle_naturelle(d.name)) \
+            if self.root.is_dir() else []
+        for d in folders:
             if d.is_dir() and not d.name.startswith(".") and (
                 (d / ACTIVITY_FILE).is_file() or (d / COVER_FILE).is_file()
             ):
                 pages.append(Page.load(d))
         covers = [p for p in pages if p.is_cover]
         self.pages = covers[:1] + [p for p in pages if not p.is_cover]
+
+    def normaliser_noms(self) -> bool:
+        """Renomme les dossiers d'activités en « Activité 1 », « Activité 2 »…
+
+        Utile pour un journal créé avec une ancienne version (dossiers nommés
+        d'après l'accroche). L'ordre des pages ne change pas. Renvoie faux, sans
+        rien modifier, si un fichier ouvert empêche le renommage.
+        """
+        try:
+            self._renumber()
+            return True
+        except FichierOccupe:
+            return False
 
     @property
     def cover(self) -> Page | None:
@@ -295,7 +329,7 @@ class Journal:
     def add_activity(self, title: str = "") -> Page:
         """Ajoute une activité à la fin du journal."""
         number = len(self.activities) + 1
-        folder = _unique_path(self.root / f"{number:02d}_{_slug(title) or 'activite'}")
+        folder = _unique_path(self.root / ACTIVITY_FOLDER.format(n=number))
         page = Page(folder, is_cover=False, values={"titre": title})
         page.save()
         page.photos_dir.mkdir(exist_ok=True)
@@ -307,9 +341,13 @@ class Journal:
         self.trash.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = _unique_path(self.trash / f"{stamp}_{page.folder.name}")
-        shutil.move(str(page.folder), dest)
+        deplacer(page.folder, dest, f"supprimer la page « {page.label} »")
         self.pages.remove(page)
-        self._renumber()
+        # Les pages suivantes sont renumérotées ; si un fichier ouvert l'empêche, la
+        # page est bien supprimée et la numérotation sera refaite à la prochaine
+        # ouverture du journal (l'ordre, lui, reste juste).
+        with contextlib.suppress(FichierOccupe):
+            self._renumber()
         return dest
 
     def move(self, page: Page, delta: int) -> None:
@@ -321,30 +359,44 @@ class Journal:
         j = max(0, min(len(acts) - 1, i + delta))
         if i == j:
             return
+        previous = list(self.pages)
         acts.insert(j, acts.pop(i))
         self.pages = ([self.cover] if self.cover else []) + acts
-        self._renumber()
+        try:
+            self._renumber()
+        except FichierOccupe:
+            self.pages = previous  # les dossiers n'ont pas bougé : l'ordre non plus
+            raise
 
     def _renumber(self) -> None:
-        """Renomme les dossiers d'activités ``01_…``, ``02_…`` selon l'ordre courant.
+        """Renomme les dossiers d'activités « Activité 1 », « Activité 2 »… dans l'ordre.
 
-        En deux temps (noms provisoires puis définitifs) pour éviter qu'un dossier
-        en écrase un autre pendant l'opération.
+        En deux temps (noms provisoires puis définitifs) pour qu'un dossier n'en
+        écrase jamais un autre. **Tout ou rien** : si un dossier ne peut pas être
+        renommé (fichier ouvert), tous les renommages déjà faits sont annulés et
+        :class:`~journal.fichiers.FichierOccupe` est levée.
         """
         acts = self.activities
-        targets = []
-        for n, page in enumerate(acts, start=1):
-            base = re.sub(r"^\d+_", "", page.folder.name)
-            targets.append(self.root / f"{n:02d}_{base}")
-        if all(p.folder == t for p, t in zip(acts, targets)):
+        targets = [self.root / ACTIVITY_FOLDER.format(n=n) for n in range(1, len(acts) + 1)]
+        todo = [(page, target) for page, target in zip(acts, targets) if page.folder != target]
+        if not todo:
             return
-        temps = []
-        for n, page in enumerate(acts):
-            tmp = self.root / f".renommage_{n}_{page.folder.name}"
-            page.folder.rename(tmp)
-            temps.append(tmp)
-        for page, tmp, target in zip(acts, temps, targets):
-            tmp.rename(target)
+        done: list[tuple[Path, Path]] = []  # (avant, après) pour pouvoir annuler
+        try:
+            temps = []
+            for k, (page, _target) in enumerate(todo):
+                tmp = _unique_path(self.root / f".renommage_{k}")
+                deplacer(page.folder, tmp, "réordonner les pages")
+                done.append((page.folder, tmp))
+                temps.append(tmp)
+            for (page, target), tmp in zip(todo, temps):
+                deplacer(tmp, target, "réordonner les pages")
+                done.append((tmp, target))
+        except FichierOccupe:
+            for before, after in reversed(done):  # annule, dans l'ordre inverse
+                os.rename(after, before)
+            raise
+        for page, target in todo:
             page.folder = target
 
     # -- Vérification et génération ----------------------------------------- #
@@ -365,6 +417,9 @@ class Journal:
         from journal.cli import run
 
         self.save_all()
+        # Avant de travailler : le PDF ou le PowerPoint précédent est-il ouvert ?
+        verifier_libres([self.pdf_path, self.pdf_path.with_suffix(".pptx")],
+                        "enregistrer le journal")
         return run(
             paths=[self.root],
             out_path=self.pdf_path,
@@ -397,13 +452,6 @@ def _by_date(photos: list[Path]) -> list[Path]:
         return when, path.name.lower()
 
     return sorted(photos, key=key)
-
-
-def _slug(text: str, max_len: int = 30) -> str:
-    """Nom de dossier lisible à partir d'un titre (« Lecture d'albums » → lecture_d_albums)."""
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    text = re.sub(r"[^a-zA-Z0-9]+", "_", text).strip("_").lower()
-    return text[:max_len].rstrip("_")
 
 
 def _unique_path(path: Path) -> Path:

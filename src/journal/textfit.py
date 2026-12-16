@@ -54,6 +54,12 @@ def _split_long_word(word: str, font: str, size: float, max_width_pt: float) -> 
     return pieces + [current]
 
 
+def text_width_mm(text: str, font: str, size_pt: float) -> float:
+    """Largeur (mm) de la ligne la plus longue de ``text``, sans retour à la ligne."""
+    return max((pdfmetrics.stringWidth(line, font, size_pt) for line in
+                (text.splitlines() or [text])), default=0.0) / MM
+
+
 def text_height_mm(
     text: str, font: str, size_pt: float, max_width_mm: float, leading: float = LEADING
 ) -> float:

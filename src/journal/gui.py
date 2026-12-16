@@ -32,6 +32,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageOps, ImageTk
 
+from journal.fichiers import FichierOccupe
 from journal.projet import Journal, Page
 
 #: Fichier mémorisant le dernier journal ouvert (dans le dossier personnel).
@@ -295,11 +296,12 @@ class PageEditor(ttk.Frame):
         self.app.settings["photos_dir"] = str(Path(files[0]).parent)
         _save_settings(self.app.settings)
         added = self.page.add_photos([Path(f) for f in files])
-        ignored = len(files) - len(added)
+        skipped = len(files) - len(added)
         self.refresh_photos()
-        self.app.set_status(f"{len(added)} photo(s) ajoutée(s)."
-                            + (f" {ignored} fichier(s) ignoré(s) (format non reconnu)."
-                               if ignored else ""))
+        message = f"{len(added)} photo(s) ajoutée(s)."
+        if skipped:
+            message += f" {skipped} non ajoutée(s) : déjà dans la page, ou format non reconnu."
+        self.app.set_status(message)
 
     def remove_photos(self) -> None:
         if self.page is None:
@@ -311,10 +313,16 @@ class PageEditor(ttk.Frame):
         if not messagebox.askyesno(_TITLE, f"Retirer {len(chosen)} photo(s) de cette page ?\n"
                                    "(Elles restent récupérables dans la corbeille du journal.)"):
             return
+        removed = 0
         for photo in chosen:
-            self.page.remove_photo(photo, self.app.journal.trash)
+            try:
+                self.page.remove_photo(photo, self.app.journal.trash)
+                removed += 1
+            except OSError as exc:  # photo ouverte ailleurs : on le dit, sans doublon
+                self.app.show_busy(exc)
+                break
         self.refresh_photos()
-        self.app.set_status(f"{len(chosen)} photo(s) retirée(s).")
+        self.app.set_status(f"{removed} photo(s) retirée(s).")
 
     def choose_special(self, key: str) -> None:
         file = filedialog.askopenfilename(parent=self, title="Choisissez l'image",
@@ -347,6 +355,7 @@ class App(tk.Tk):
         self._events: queue.Queue = queue.Queue()
         self._busy = False
         self._setup_style()
+        self._setup_edit_menu()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.welcome = self._build_welcome()
@@ -368,6 +377,46 @@ class App(tk.Tk):
         style.configure("Section.TLabel", font=("TkDefaultFont", 11, "bold"))
         style.configure("Big.TButton", font=("TkDefaultFont", 12, "bold"), padding=(18, 10))
         style.configure("Accent.TButton", font=("TkDefaultFont", 10, "bold"))
+
+    def _setup_edit_menu(self) -> None:
+        """Menu du clic droit (Couper / Copier / Coller…) dans toutes les zones de texte.
+
+        Tkinter n'en fournit pas : seuls Ctrl+C / Ctrl+V fonctionnaient.
+        """
+        menu = tk.Menu(self, tearoff=False)
+        target: dict[str, tk.Widget] = {}
+
+        def run(event_name: str) -> None:
+            widget = target.get("w")
+            if widget is not None:
+                widget.focus_set()
+                widget.event_generate(event_name)
+
+        menu.add_command(label="Couper", command=lambda: run("<<Cut>>"))
+        menu.add_command(label="Copier", command=lambda: run("<<Copy>>"))
+        menu.add_command(label="Coller", command=lambda: run("<<Paste>>"))
+        menu.add_separator()
+        menu.add_command(label="Tout sélectionner", command=lambda: run("<<SelectAll>>"))
+
+        def popup(event: tk.Event) -> None:
+            target["w"] = event.widget
+            event.widget.focus_set()
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+
+        def select_all(event: tk.Event) -> str:
+            event.widget.event_generate("<<SelectAll>>")
+            return "break"
+
+        buttons = ("<Button-2>", "<Button-3>") if sys.platform == "darwin" else ("<Button-3>",)
+        for cls in ("Entry", "TEntry", "Text"):
+            for button in buttons:
+                self.bind_class(cls, button, popup, add="+")
+            # Ctrl+A : tout sélectionner (pas prévu par défaut dans les zones de texte).
+            self.bind_class(cls, "<Control-a>", select_all)
+            self.bind_class(cls, "<Control-A>", select_all)
 
     def _build_welcome(self) -> ttk.Frame:
         frame = ttk.Frame(self, padding=40)
@@ -480,6 +529,8 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             messagebox.showerror(_TITLE, f"Impossible d'ouvrir ce journal :\n\n{exc}")
             return
+        # Ancienne version : dossiers nommés d'après l'accroche → « Activité 1, 2… ».
+        renamed = self.journal.normaliser_noms()
         self.settings["journal"] = str(self.journal.root)
         _save_settings(self.settings)
         self.welcome.pack_forget()
@@ -487,7 +538,9 @@ class App(tk.Tk):
         self.journal_label.configure(text=f"Journal : {self.journal.root.name}")
         self.title(f"{_TITLE} — {self.journal.root.name}")
         self._update_open_buttons()
-        self.set_status("")
+        self.set_status("" if renamed else "Les dossiers n'ont pas pu être renommés en "
+                        "« Activité 1, 2… » (fichier ouvert) : ce sera fait à la prochaine "
+                        "ouverture.")
         self._refresh_list(select=0)
 
     # -- Pages --------------------------------------------------------------- #
@@ -560,8 +613,9 @@ class App(tk.Tk):
         try:
             self.journal.move(page, delta)
         except OSError as exc:
-            self._folder_busy(exc)
+            self.show_busy(exc)
             self.journal.reload()
+            page = next((p for p in self.journal.pages if p.folder == page.folder), page)
         self._refresh_list(select=self.journal.pages.index(page)
                            if page in self.journal.pages else 0)
 
@@ -578,14 +632,18 @@ class App(tk.Tk):
         try:
             self.journal.remove_page(page)
         except OSError as exc:
-            self._folder_busy(exc)
+            self.show_busy(exc)
             self.journal.reload()
         self._refresh_list(select=max(0, index - 1))
 
-    def _folder_busy(self, exc: Exception) -> None:
-        messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
-                             "Une photo ou un dossier est peut-être ouvert dans un autre "
-                             f"programme : fermez-le, puis réessayez.\n\n{exc}")
+    def show_busy(self, exc: Exception) -> None:
+        """Explique qu'un fichier ouvert ailleurs empêche l'opération (rien n'a changé)."""
+        if isinstance(exc, FichierOccupe):
+            messagebox.showwarning(_TITLE, str(exc))
+        else:
+            messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
+                                 "Une photo ou un dossier est peut-être ouvert dans un autre "
+                                 f"programme : fermez-le, puis réessayez.\n\n{exc}")
 
     # -- Génération ---------------------------------------------------------- #
     def generate(self) -> None:
@@ -618,6 +676,8 @@ class App(tk.Tk):
             with contextlib.redirect_stderr(warnings):
                 pdf = self.journal.generate(progress=lambda m: self._events.put(("step", m)))
             self._events.put(("done", (pdf, warnings.getvalue())))
+        except FichierOccupe as exc:  # PDF / PowerPoint précédent ouvert
+            self._events.put(("error", str(exc)))
         except PermissionError:
             self._events.put(("error", "Impossible d'écrire le journal : le PDF ou le "
                               "PowerPoint est probablement ouvert. Fermez-le, puis "

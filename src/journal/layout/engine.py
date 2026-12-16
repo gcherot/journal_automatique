@@ -33,6 +33,13 @@ from journal.models import (
 
 #: Marge (mm) ajoutée sous le texte avant que les photos passent en pleine largeur.
 _TEXT_BOTTOM_MARGIN_MM = 4.0
+#: Écart minimal (mm) entre deux textes d'en-tête voisins (classe ↔ période…).
+_HEADER_GAP_MM = 6.0
+#: Taille minimale (pt) d'un texte d'en-tête réduit pour tenir à sa place ;
+#: en dessous, il passe plutôt sur deux lignes.
+_HEADER_MIN_PT = 10.5
+#: Taille minimale (pt) des textes du haut de la couverture.
+_COVER_MIN_PT = 8.0
 #: Hauteur minimale (mm) laissée aux photos pleine largeur sous un texte long.
 _MIN_PHOTO_BAND_MM = 60.0
 #: Écart (mm) entre le domaine et les compétences dans l'encadré d'en-tête.
@@ -153,24 +160,78 @@ def _build_header(
                 role="competences",
             )
         )
-    if activity.classe:
-        texts.append(
-            TextBlock(
-                text=activity.classe,
-                rect_mm=Rect(h.classe_x_mm, h.classe_y_mm, h.classe_w_mm, 0.0),
-                role="classe",
-            )
-        )
+    # Classe et période partagent la même ligne : la période (alignée à droite)
+    # est placée d'abord, la classe prend la place restante. Trop longue, la classe
+    # est réduite un peu, puis passe sur deux lignes : jamais de chevauchement.
+    periode_left = h.periode_x_mm
     if activity.periode:
+        size, width = _fit_size(activity.periode, "periode", theme, h.classe_w_mm / 2)
+        periode_left = h.periode_x_mm - width
         texts.append(
             TextBlock(
                 text=activity.periode,
-                rect_mm=Rect(h.periode_x_mm, h.periode_y_mm, 0.0, 0.0),
+                rect_mm=Rect(h.periode_x_mm, _same_baseline(h.periode_y_mm, "periode", size,
+                                                            theme, activity.periode, width),
+                             width, 0.0),
                 role="periode",
                 align="right",
+                size_pt=size,
+            )
+        )
+    if activity.classe:
+        gap = _HEADER_GAP_MM if activity.periode else 0.0
+        room = min(h.classe_w_mm, periode_left - gap - h.classe_x_mm)
+        size, _width = _fit_size(activity.classe, "classe", theme, room)
+        texts.append(
+            TextBlock(
+                text=activity.classe,
+                rect_mm=Rect(h.classe_x_mm, _same_baseline(h.classe_y_mm, "classe", size, theme,
+                                                            activity.classe, room),
+                             room, 0.0),
+                role="classe",
+                size_pt=size,
             )
         )
     return texts, panels
+
+
+def _same_baseline(
+    y_mm: float, role: str, size: float | None, theme: ThemeConfig,
+    text: str = "", width_mm: float = 0.0,
+) -> float:
+    """Décale un texte réduit vers le bas pour garder la ligne de base des voisins.
+
+    Pas de décalage si le texte passe sur plusieurs lignes (il doit alors
+    commencer au plus haut pour ne pas déborder vers le bas).
+    """
+    if size is None:
+        return y_mm
+    if text and textfit.text_width_mm(text, _role_font(role), size) > width_mm + 1e-6:
+        return y_mm
+    return y_mm + (theme.size(role) - size) / textfit.MM
+
+
+def _fit_size(
+    text: str, role: str, theme: ThemeConfig, max_width_mm: float,
+    min_pt: float = _HEADER_MIN_PT,
+) -> tuple[float | None, float]:
+    """Taille de police permettant à ``text`` de tenir dans ``max_width_mm``.
+
+    Returns:
+        ``(taille, largeur)`` : ``taille`` vaut ``None`` si celle du thème convient
+        (rien à changer), sinon la taille réduite, au plus jusqu'à ``min_pt``
+        (au-delà, le texte passera sur deux lignes) ;
+        ``largeur`` est la largeur du texte à cette taille, plafonnée à
+        ``max_width_mm``.
+    """
+    font = _role_font(role)
+    size = theme.size(role)
+    width = textfit.text_width_mm(text, font, size)
+    if width <= max_width_mm:
+        return None, width
+    while size > min_pt and textfit.text_width_mm(text, font, size) > max_width_mm:
+        size -= 0.5
+    return size, min(textfit.text_width_mm(text, font, size), max_width_mm)
 
 
 def _competences_y(activity: Activity, page: PageConfig, theme: ThemeConfig) -> float:
@@ -232,6 +293,50 @@ def _build_intro(activity: Activity, page: PageConfig) -> list[TextBlock]:
     return blocks
 
 
+def _cover_masthead(cover: Cover, c, theme: ThemeConfig) -> list[TextBlock]:
+    """Ligne « école (gauche) · classe (centre) · période (droite) » sans chevauchement.
+
+    Si les trois textes tiennent à leur taille normale, rien ne change. Sinon,
+    chacun reçoit un tiers de la largeur ; un texte trop long pour son tiers est
+    réduit, puis passe sur deux lignes.
+    """
+    role = "cover_masthead"
+    font = _role_font(role)
+    size = theme.size(role)
+    center, left, right = c.classe.x, c.ecole.x, c.periode_x_mm
+    widths = {
+        "ecole": textfit.text_width_mm(cover.ecole, font, size) if cover.ecole else 0.0,
+        "classe": textfit.text_width_mm(cover.classe, font, size) if cover.classe else 0.0,
+        "periode": textfit.text_width_mm(cover.periode, font, size) if cover.periode else 0.0,
+    }
+    fits = (
+        left + widths["ecole"] + _HEADER_GAP_MM <= center - widths["classe"] / 2
+        and center + widths["classe"] / 2 + _HEADER_GAP_MM <= right - widths["periode"]
+        and widths["ecole"] <= c.ecole.w
+    )
+    third = (right - left - 2 * _HEADER_GAP_MM) / 3
+
+    def block(text: str, x: float, y: float, align: str, natural: float) -> TextBlock:
+        if fits:
+            return TextBlock(text, Rect(x, y, natural if align != "left" else c.ecole.w, 0.0),
+                             role, align)
+        # Couverture : on réduit davantage plutôt que de passer sur deux lignes,
+        # car les filets du bandeau sont juste en dessous.
+        fsize, fwidth = _fit_size(text, role, theme, third, min_pt=_COVER_MIN_PT)
+        return TextBlock(text, Rect(x, _same_baseline(y, role, fsize, theme, text, third),
+                                    third if align != "right" else fwidth, 0.0),
+                         role, align, fsize)
+
+    blocks: list[TextBlock] = []
+    if cover.ecole:
+        blocks.append(block(cover.ecole, left, c.ecole.y, "left", widths["ecole"]))
+    if cover.classe:
+        blocks.append(block(cover.classe, center, c.classe.y, "center", widths["classe"]))
+    if cover.periode:
+        blocks.append(block(cover.periode, right, c.periode_y_mm, "right", widths["periode"]))
+    return blocks
+
+
 def build_cover_layout(
     cover: Cover,
     photos: list[PhotoInfo],
@@ -258,23 +363,7 @@ def build_cover_layout(
     ]
 
     texts: list[TextBlock] = []
-    if cover.ecole:
-        texts.append(
-            TextBlock(cover.ecole, Rect(c.ecole.x, c.ecole.y, c.ecole.w, 0.0), "cover_masthead")
-        )
-    if cover.classe:
-        texts.append(
-            TextBlock(
-                cover.classe, Rect(c.classe.x, c.classe.y, 0.0, 0.0), "cover_masthead", "center"
-            )
-        )
-    if cover.periode:
-        texts.append(
-            TextBlock(
-                cover.periode, Rect(c.periode_x_mm, c.periode_y_mm, 0.0, 0.0),
-                "cover_masthead", "right",
-            )
-        )
+    texts += _cover_masthead(cover, c, config.theme)
     if cover.title:
         texts.append(
             TextBlock(cover.title, Rect(c.title.x, c.title.y, c.title.w, 0.0), "cover_title")
