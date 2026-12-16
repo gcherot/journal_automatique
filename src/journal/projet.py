@@ -192,7 +192,13 @@ class Page:
                 lines.append(f"{f.key} = {_toml_string(value)}")
         for key, value in self._extra.items():
             lines.append(f"{key} = {_toml_value(value)}")
-        self.folder.mkdir(parents=True, exist_ok=True)
+        if not self.folder.is_dir():
+            # Jamais recréé : la page a été déplacée (mise de côté, corbeille) et un
+            # dossier neuf ferait une page en double.
+            raise PageIntrouvable(
+                f"Impossible d'enregistrer la page « {self.label} » : son dossier "
+                f"« {self.folder.name} » n'existe plus (déplacé ou renommé). Rien n'a été "
+                "créé. Rouvrez le journal pour retrouver ses pages.")
         self.toml_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def add_photos(self, sources: list[Path]) -> list[Path]:
@@ -318,12 +324,12 @@ class Rangement:
         if self.provisoires_restants:
             if lignes:
                 lignes.append("")
-            lignes.append("Certaines pages sont encore rangées dans un dossier provisoire, "
-                          f"car un fichier est ouvert ({len(self.provisoires_restants)} "
-                          "dossier(s) caché(s) « .renommage_… »).")
-            lignes.append("Fermez les photos et les dossiers ouverts, puis rouvrez le journal "
-                          "(« Changer de journal… »). En attendant, le journal ne peut pas "
-                          "être généré : ces pages y manqueraient.")
+            n = len(self.provisoires_restants)
+            quoi = "Une page est encore mise" if n == 1 else f"{n} pages sont encore mises"
+            lignes.append(f"{quoi} de côté dans un dossier caché, car "
+                          "une photo ou un dossier est toujours ouvert. Aucune photo n'est "
+                          "perdue.")
+            lignes.append(_A_FAIRE)
         return "\n".join(lignes)
 
     def _msg_manuels(self) -> str:
@@ -502,6 +508,12 @@ class Journal:
         self.reload()
         acts = self.activities
         recup = [p for p in acts if p.folder in recuperes]
+        if result.provisoires_restants:
+            # Des pages sont encore cachées : surtout ne rien renuméroter (cela
+            # bloquerait à nouveau et cacherait d'autres pages). On attend.
+            result.recuperes = [(_court(p.values.get("titre", "")), p.folder.name)
+                                for p in recup]
+            return result
         kinds = {p.folder: _numero(p.folder.name) for p in acts}
         result.ancien_format = any(k == "v1" for k, _n in kinds.values())
         numeros = [n for k, n in kinds.values() if k in ("actuel", "approche")]
@@ -622,13 +634,20 @@ class Journal:
             return self.cover
         page = Page(self.root / COVER_FOLDER, is_cover=True,
                     values={"titre": "JOURNAL DE CLASSE"})
+        page.folder.mkdir(parents=True, exist_ok=True)
         page.save()
         page.photos_dir.mkdir(exist_ok=True)
         self.pages.insert(0, page)
         return page
 
+    def _verifier_rien_de_cote(self) -> None:
+        """Refuse de réorganiser tant que des pages sont mises de côté (provisoires)."""
+        if self.provisoires():
+            raise PagesMisesDeCote("Action impossible pour l'instant : " + _PROVISOIRES)
+
     def add_activity(self, title: str = "") -> Page:
         """Ajoute une activité à la fin du journal (dossier « Activité NN » suivant)."""
+        self._verifier_rien_de_cote()
         number = len(self.activities) + 1
         last = self.activities[-1].folder.name if self.activities else ""
         kind, n = _numero(last)
@@ -638,6 +657,7 @@ class Journal:
             number += 1  # jamais « Activité 03 (2) »
         page = Page(self.root / ACTIVITY_FOLDER.format(n=number), is_cover=False,
                     values={"titre": title})
+        page.folder.mkdir(parents=True, exist_ok=True)
         page.save()
         page.photos_dir.mkdir(exist_ok=True)
         self.pages.append(page)
@@ -650,6 +670,7 @@ class Journal:
         renuméroter les suivantes, la page est remise en place et
         :class:`~journal.fichiers.FichierOccupe` est levée.
         """
+        self._verifier_rien_de_cote()
         self.trash.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         dest = _unique_path(self.trash / f"{stamp}_{page.folder.name}")
@@ -680,6 +701,7 @@ class Journal:
         """Déplace une activité de ``delta`` rangs (-1 : vers le haut)."""
         if page.is_cover:
             return  # la couverture reste toujours en premier
+        self._verifier_rien_de_cote()
         acts = self.activities
         i = acts.index(page)
         j = max(0, min(len(acts) - 1, i + delta))
@@ -747,11 +769,14 @@ class Journal:
                 except OSError:
                     echecs.append(after.name)
             if echecs:
-                cause = str(exc).replace(" Rien n'a été modifié.", "")  # plus vrai ici
+                # Cause sans sa consigne « réessayez / rien n'a été modifié », plus juste ici.
+                cause = "\n".join(line for line in str(exc).splitlines()
+                                  if not line.startswith("Fermez-le(s)"))
                 raise RenommageInterrompu(
-                    f"{cause}\n\nDe plus, certains dossiers n'ont pas pu reprendre leur nom. "
-                    "Aucune photo n'est perdue : fermez les photos et les dossiers ouverts, "
-                    "l'application va remettre les pages en place.") from exc
+                    f"{cause}\n\nCertaines pages n'ont pas pu reprendre leur place : elles "
+                    "sont mises de côté dans un dossier caché. Aucune photo n'est perdue.\n"
+                    "Fermez les photos et les dossiers ouverts, puis cliquez sur OK : "
+                    "l'application remettra ces pages en place.") from exc
             raise
         for page, target in todo:
             page.folder = target
@@ -811,10 +836,27 @@ class RenommageInterrompu(OSError):
 
 
 #: Pourquoi la génération est refusée tant qu'il reste des dossiers provisoires.
-_PROVISOIRES = ("des pages sont restées dans un dossier provisoire après un changement "
-                "d'ordre interrompu. Fermez les photos et les dossiers ouverts, puis "
-                "rouvrez le journal (« Changer de journal… ») : elles seront récupérées. "
-                "Le journal ne peut pas être généré avant, car il lui manquerait ces pages.")
+_A_FAIRE = ("Fermez les photos et les dossiers ouverts : l'application remettra ces pages "
+            "en place à votre prochaine action (ou rouvrez le journal avec « Ouvrir un "
+            "autre journal… »). D'ici là, elles n'apparaissent pas dans la liste, et on ne "
+            "peut ni générer le journal ni ajouter, déplacer ou supprimer des pages.")
+#: Pourquoi la génération (ou une réorganisation) est refusée.
+_PROVISOIRES = ("des pages sont mises de côté dans un dossier caché après un changement "
+                "d'ordre interrompu (aucune photo n'est perdue). " + _A_FAIRE)
+
+
+class PagesMisesDeCote(OSError):
+    """Action refusée : des pages attendent d'être récupérées (dossiers provisoires)."""
+
+    def __str__(self) -> str:
+        return self.args[0]
+
+
+class PageIntrouvable(FileNotFoundError):
+    """Le dossier d'une page a disparu : on ne le recrée jamais (pas de page en double)."""
+
+    def __str__(self) -> str:
+        return self.args[0]
 
 
 # --------------------------------------------------------------------------- #

@@ -580,8 +580,8 @@ def test_double_failure_never_loses_pages(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(fichiers.os, "rename", real)
     assert [d.name for d in j.provisoires()] == [".renommage_1"]
     reopened = Journal(j.root)
-    assert any("dossier provisoire" in msg for _p, msg in reopened.problems())
-    with pytest.raises(ValueError, match="dossier provisoire"):
+    assert any("dossier caché" in msg for _p, msg in reopened.problems())
+    with pytest.raises(ValueError, match="dossier caché"):
         reopened.generate()
     assert not reopened.pdf_path.exists()  # jamais de journal incomplet
     # L'application récupère aussitôt (comme à la réouverture).
@@ -602,7 +602,7 @@ def test_recovery_blocked_keeps_generation_blocked(tmp_path, monkeypatch) -> Non
     _flaky_rename(monkeypatch, set(range(1, 100)))  # tout est bloqué
     result = Journal(j.root).ranger_dossiers()
     assert result.provisoires_restants == [".renommage_0"] and result.avertir
-    assert "ne peut pas être généré" in result.message()
+    assert "ni générer le journal" in result.message()
     assert any(page is None for page, _msg in Journal(j.root).problems())
 
 
@@ -638,3 +638,77 @@ def test_messages_fit_a_small_screen(tmp_path) -> None:
     assert len(lines) <= 30, "\n".join(lines)
     assert sum("… et 26 autres" in line for line in lines) == 3
     assert max(len(line) for line in lines) <= 220
+
+
+def test_double_failure_then_file_still_open_full_scenario(tmp_path, monkeypatch) -> None:
+    """Scénario complet : double échec, la photo reste ouverte (plusieurs tentatives
+    de Monter / Descendre, un texte modifié), puis la photo est fermée et le journal
+    rouvert. Aucune page en double, aucune photo perdue, ordre et dossiers cohérents."""
+    from journal.projet import PageIntrouvable, PagesMisesDeCote, RenommageInterrompu
+
+    j = Journal.create(tmp_path / "j")
+    for k, titre in enumerate(("A", "B", "C", "D")):
+        page = j.activities[0] if k == 0 else j.add_activity(titre)
+        page.values["titre"] = titre
+        page.save()
+        page.add_photos([_photo(tmp_path / "src" / f"{titre}{n}.jpg", color=(k * 50, n * 120, 9))
+                         for n in range(2)])
+    stale = {p.label: p for p in j.activities}  # pages affichées dans l'application
+    real = _flaky_rename(monkeypatch, {5, 6, 7, 9})  # D, A, B, C ; 1er définitif ; annul.
+    with pytest.raises(RenommageInterrompu) as info:
+        j.move(j.activities[3], -3)
+    text = str(info.value)
+    assert "Fermez-le(s), puis réessayez" not in text and "cliquez sur OK" in text
+    hidden = j.provisoires()
+    assert len(hidden) == 1
+
+    # La photo reste ouverte : tout renommage du dossier caché échoue.
+    def locked(a, b):
+        if os.path.basename(a).startswith(".renommage_"):
+            raise PermissionError(13, "Le fichier est utilisé par un autre processus")
+        return real(a, b)
+
+    monkeypatch.setattr(fichiers.os, "rename", locked)
+    before = _tree(j.root)
+    for _attempt in range(3):  # l'application recharge, puis l'utilisatrice réessaie
+        result = j.ranger_dossiers()
+        assert result.provisoires_restants and result.erreur is None
+        assert not result.trous and not result.manuels and not result.renommages
+        text = result.message()
+        assert "à la main" not in text and "Rien n'a été modifié" not in text
+        assert "« Ouvrir un autre journal… »" in text
+        for page in list(j.activities):
+            with pytest.raises(PagesMisesDeCote):
+                j.move(page, -1)
+        with pytest.raises(PagesMisesDeCote):
+            j.add_activity("E")
+        assert _tree(j.root) == before  # rien ne bouge tant que des pages sont cachées
+    visible = {p.label for p in j.activities}
+    assert len(visible) == 3
+    # Modifier un texte : une page visible s'enregistre ; la page cachée ne recrée
+    # jamais de dossier (sinon : page en double après récupération).
+    shown = next(p for p in j.activities)
+    shown.values["description"] = "Texte modifié"
+    shown.save()
+    (lost_label,) = set(stale) - visible
+    stale[lost_label].values["description"] = "perdu ?"
+    with pytest.raises(PageIntrouvable, match="Rien n'a été créé"):
+        stale[lost_label].save()
+    assert _tree(j.root) == before  # aucun dossier recréé
+
+    # La photo est fermée, le journal est rouvert.
+    monkeypatch.setattr(fichiers.os, "rename", real)
+    reopened = Journal(j.root)
+    result = reopened.ranger_dossiers()
+    labels = [p.label for p in reopened.activities]
+    assert sorted(labels) == ["A", "B", "C", "D"]  # chaque page une seule fois
+    assert labels[-1] == lost_label and result.recuperes[0][0] == lost_label
+    assert _names(reopened) == [f"Activité {n:02d}" for n in range(1, 5)]
+    assert reopened.provisoires() == [] and not reopened.problems()
+    assert "à la main" not in result.message()
+    photos = sorted(p.name for p in j.root.rglob("*.jpg"))
+    assert photos == sorted(f"{t}{n}.jpg" for t in "ABCD" for n in range(2))  # ni perte
+    for page in reopened.activities:  # ni mélange
+        assert {p.name[0] for p in page.photos()} == {page.label}
+    assert next(p for p in reopened.activities if p.label == shown.label) \
+        .values["description"] == "Texte modifié"

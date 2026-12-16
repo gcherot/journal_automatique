@@ -34,7 +34,13 @@ from tkinter import font as tkfont
 from PIL import Image, ImageOps, ImageTk
 
 from journal.fichiers import FichierOccupe
-from journal.projet import Journal, Page, RenommageInterrompu
+from journal.projet import (
+    Journal,
+    Page,
+    PageIntrouvable,
+    PagesMisesDeCote,
+    RenommageInterrompu,
+)
 
 #: Fichier mémorisant le dernier journal ouvert (dans le dossier personnel).
 _SETTINGS = Path.home() / ".journal_de_classe.json"
@@ -603,13 +609,35 @@ class App(tk.Tk):
         try:
             if self.editor.collect():
                 self.editor.page.save()
+        except PageIntrouvable as exc:  # dossier disparu : on relit le disque
+            messagebox.showwarning(_TITLE, str(exc), parent=self)
+            self._recharger()
+            self._refresh_list(select=0)
+            return False
         except OSError as exc:
             messagebox.showerror(_TITLE, f"Impossible d'enregistrer la page :\n\n{exc}")
             return False
         return True
 
+    def _pret(self) -> bool:
+        """Vrai si l'on peut réorganiser le journal (aucune page mise de côté).
+
+        Sinon, tente aussitôt de remettre les pages en place (le message dit le
+        résultat) et renvoie faux : l'action demandée n'est pas faite, la liste
+        affichée ayant pu changer.
+        """
+        if not self.journal.provisoires():
+            return True
+        self._recharger()
+        self._refresh_list(select=0)
+        if not self.journal.provisoires():
+            self.set_status("Les pages ont été remises en place : vous pouvez continuer.")
+        return False
+
     def add_activity(self) -> None:
         self._save_current()
+        if not self._pret():
+            return
         page = self.journal.add_activity("")
         self._refresh_list(select=self.journal.pages.index(page))
         self.set_status("Nouvelle activité ajoutée : saisissez l'accroche et ajoutez les photos.")
@@ -628,6 +656,8 @@ class App(tk.Tk):
             self.set_status("La couverture reste toujours en première page.")
             return
         self._save_current()
+        if not self._pret():
+            return
         try:
             self.journal.move(page, delta)
         except OSError as exc:
@@ -644,6 +674,8 @@ class App(tk.Tk):
         if index is None:
             return
         page = self.journal.pages[index]
+        if not self._pret():
+            return
         if not messagebox.askyesno(_TITLE, f"Supprimer la page « {page.label} » ?\n\n"
                                    "Elle est placée dans la corbeille du journal "
                                    "(dossier caché « .corbeille »), donc récupérable."):
@@ -663,8 +695,10 @@ class App(tk.Tk):
 
         Si un renommage n'a pas pu être annulé, des pages sont restées dans un dossier
         provisoire caché : on les récupère aussitôt (sinon elles disparaîtraient de la
-        liste et manqueraient au journal généré).
+        liste et manqueraient au journal généré). Tant que ce n'est pas possible,
+        rien n'est renuméroté et les pages cachées n'apparaissent pas.
         """
+        self.editor.page = None  # l'ancienne page affichée ne doit pas être réenregistrée
         if self.journal.provisoires():
             message = self.journal.ranger_dossiers().message()
             if message:
@@ -685,7 +719,7 @@ class App(tk.Tk):
 
     def show_busy(self, exc: Exception) -> None:
         """Explique qu'un fichier ouvert ailleurs empêche l'opération (rien n'a changé)."""
-        if isinstance(exc, (FichierOccupe, RenommageInterrompu)):
+        if isinstance(exc, (FichierOccupe, RenommageInterrompu, PagesMisesDeCote)):
             messagebox.showwarning(_TITLE, str(exc))
         else:
             messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
@@ -698,9 +732,8 @@ class App(tk.Tk):
             return
         if not self._save_current():
             return
-        if self.journal.provisoires():  # incident précédent : on récupère d'abord
-            self._recharger()
-            self._refresh_list(select=0)
+        if not self._pret():  # incident précédent : on récupère d'abord
+            return
         problems = self.journal.problems()
         if problems:
             lines = [f"• {page.label if page else 'Journal'} : {msg}"
