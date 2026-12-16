@@ -6,8 +6,9 @@ Un dossier d'activité contient :
 
 Un **journal** est un ensemble d'activités : on peut pointer soit un dossier
 d'activité (une page), soit un dossier *parent* contenant plusieurs dossiers
-d'activités (une page chacun, dans l'ordre alphabétique des noms de dossiers —
-préfixez par ``01_``, ``02_``… pour imposer l'ordre).
+d'activités (une page chacun, dans l'ordre des noms de dossiers, « 2 » avant « 10 » —
+préfixez par ``01_``, ``02_``… pour imposer l'ordre ; l'application, elle,
+nomme les dossiers « Activité 01 », « Activité 02 »…).
 """
 
 from __future__ import annotations

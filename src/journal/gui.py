@@ -355,7 +355,6 @@ class App(tk.Tk):
         self._events: queue.Queue = queue.Queue()
         self._busy = False
         self._setup_style()
-        self._setup_edit_menu()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.welcome = self._build_welcome()
@@ -377,46 +376,6 @@ class App(tk.Tk):
         style.configure("Section.TLabel", font=("TkDefaultFont", 11, "bold"))
         style.configure("Big.TButton", font=("TkDefaultFont", 12, "bold"), padding=(18, 10))
         style.configure("Accent.TButton", font=("TkDefaultFont", 10, "bold"))
-
-    def _setup_edit_menu(self) -> None:
-        """Menu du clic droit (Couper / Copier / Coller…) dans toutes les zones de texte.
-
-        Tkinter n'en fournit pas : seuls Ctrl+C / Ctrl+V fonctionnaient.
-        """
-        menu = tk.Menu(self, tearoff=False)
-        target: dict[str, tk.Widget] = {}
-
-        def run(event_name: str) -> None:
-            widget = target.get("w")
-            if widget is not None:
-                widget.focus_set()
-                widget.event_generate(event_name)
-
-        menu.add_command(label="Couper", command=lambda: run("<<Cut>>"))
-        menu.add_command(label="Copier", command=lambda: run("<<Copy>>"))
-        menu.add_command(label="Coller", command=lambda: run("<<Paste>>"))
-        menu.add_separator()
-        menu.add_command(label="Tout sélectionner", command=lambda: run("<<SelectAll>>"))
-
-        def popup(event: tk.Event) -> None:
-            target["w"] = event.widget
-            event.widget.focus_set()
-            try:
-                menu.tk_popup(event.x_root, event.y_root)
-            finally:
-                menu.grab_release()
-
-        def select_all(event: tk.Event) -> str:
-            event.widget.event_generate("<<SelectAll>>")
-            return "break"
-
-        buttons = ("<Button-2>", "<Button-3>") if sys.platform == "darwin" else ("<Button-3>",)
-        for cls in ("Entry", "TEntry", "Text"):
-            for button in buttons:
-                self.bind_class(cls, button, popup, add="+")
-            # Ctrl+A : tout sélectionner (pas prévu par défaut dans les zones de texte).
-            self.bind_class(cls, "<Control-a>", select_all)
-            self.bind_class(cls, "<Control-A>", select_all)
 
     def _build_welcome(self) -> ttk.Frame:
         frame = ttk.Frame(self, padding=40)
@@ -454,8 +413,7 @@ class App(tk.Tk):
         self.open_buttons = ttk.Frame(bottom)
         self.open_buttons.pack(side="right")
         for text, getter in (("Ouvrir le PDF", lambda: self.journal.pdf_path),
-                             ("Ouvrir le PowerPoint",
-                              lambda: self.journal.pdf_path.with_suffix(".pptx")),
+                             ("Ouvrir le PowerPoint", lambda: self.journal.pptx_path),
                              ("Ouvrir le dossier", lambda: self.journal.root)):
             ttk.Button(self.open_buttons, text=text,
                        command=lambda g=getter: self._open(g())).pack(side="left", padx=3)
@@ -529,8 +487,8 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             messagebox.showerror(_TITLE, f"Impossible d'ouvrir ce journal :\n\n{exc}")
             return
-        # Ancienne version : dossiers nommés d'après l'accroche → « Activité 1, 2… ».
-        renamed = self.journal.normaliser_noms()
+        # Dossiers de la version 1.0, renommés ou créés à la main : remis en ordre.
+        rangement = self.journal.ranger_dossiers()
         self.settings["journal"] = str(self.journal.root)
         _save_settings(self.settings)
         self.welcome.pack_forget()
@@ -538,10 +496,14 @@ class App(tk.Tk):
         self.journal_label.configure(text=f"Journal : {self.journal.root.name}")
         self.title(f"{_TITLE} — {self.journal.root.name}")
         self._update_open_buttons()
-        self.set_status("" if renamed else "Les dossiers n'ont pas pu être renommés en "
-                        "« Activité 1, 2… » (fichier ouvert) : ce sera fait à la prochaine "
-                        "ouverture.")
+        self.set_status("")
         self._refresh_list(select=0)
+        message = rangement.message()
+        if message:
+            # Après l'affichage de la fenêtre, pour que le message apparaisse devant.
+            show = messagebox.showwarning if rangement.avertir or rangement.erreur \
+                else messagebox.showinfo
+            self.after(200, lambda: show(_TITLE, message, parent=self))
 
     # -- Pages --------------------------------------------------------------- #
     def _refresh_list(self, select: int | None = None) -> None:
