@@ -252,6 +252,9 @@ class Page:
 
     def problems(self) -> list[str]:
         """Ce qui empêcherait de générer cette page (liste vide = tout va bien)."""
+        if not self.folder.is_dir():
+            return [f"son dossier « {self.folder.name} » est introuvable (renommé ou "
+                    "déplacé à la main ?) : rouvrez le journal"]
         issues = []
         if not self.values.get("titre", "").strip():
             issues.append("le titre est vide" if self.is_cover else "l'accroche est vide")
@@ -703,6 +706,10 @@ class Journal:
             return  # la couverture reste toujours en premier
         self._verifier_rien_de_cote()
         acts = self.activities
+        if page not in acts:  # page d'une ancienne lecture du disque
+            raise PageIntrouvable(f"Impossible de déplacer la page « {page.label} » : elle "
+                                  "n'est plus dans le journal (dossier renommé ou déplacé "
+                                  "à la main ?). Le journal va être relu.")
         i = acts.index(page)
         j = max(0, min(len(acts) - 1, i + delta))
         if i == j:

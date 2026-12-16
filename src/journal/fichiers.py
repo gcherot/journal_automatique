@@ -303,6 +303,11 @@ def deplacer(src: Path, dest: Path, action: str) -> Path:
     :class:`FichierOccupe` explique quel fichier bloque. ``dest`` ne doit pas exister.
     """
     src, dest = Path(src), Path(dest)
+    if not src.exists():  # renommé ou déplacé à la main pendant que l'appli est ouverte
+        raise FileNotFoundError(
+            f"Impossible {de(action)} : le dossier ou fichier « {src.name} » est introuvable "
+            "(il a sans doute été renommé ou déplacé dans l'Explorateur de fichiers). "
+            "Rien n'a été modifié ; le journal va être relu.")
     if dest.exists():
         raise FileExistsError(f"« {dest.name} » existe déjà : rien n'a été déplacé.")
     for essai in range(_ESSAIS):

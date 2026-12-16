@@ -712,3 +712,35 @@ def test_double_failure_then_file_still_open_full_scenario(tmp_path, monkeypatch
         assert {p.name[0] for p in page.photos()} == {page.label}
     assert next(p for p in reopened.activities if p.label == shown.label) \
         .values["description"] == "Texte modifié"
+
+
+def test_folder_renamed_while_app_open(tmp_path) -> None:
+    """« Activité 02 » renommé dans l'Explorateur pendant que l'application est
+    ouverte : chaque action donne ce motif, rien n'est recréé ni déplacé."""
+    from journal.projet import PageIntrouvable
+
+    j = Journal.create(tmp_path / "j")
+    for titre in ("B", "C"):
+        j.add_activity(titre)
+    shown = j.activities[1]  # page affichée dans l'application
+    (j.root / "Activité 02").rename(j.root / "Mon dossier")
+    before = _tree(j.root)
+    shown.values["description"] = "modifié"
+    with pytest.raises(PageIntrouvable, match="n'existe plus"):
+        shown.save()
+    # Monter sans relire le disque : le renumérotage bute sur le dossier disparu.
+    with pytest.raises(FileNotFoundError, match="introuvable") as info:
+        j.move(j.activities[2], -1)
+    assert "renommé ou déplacé" in str(info.value) and "ouvert" not in str(info.value)
+    assert any("introuvable" in msg for _page, msg in j.problems())  # pas « aucune photo »
+    assert _tree(j.root) == before
+    # L'application relit le disque, puis Monter avec l'ancienne page affichée.
+    j.reload()
+    with pytest.raises(PageIntrouvable, match="n'est plus dans le journal"):
+        j.move(shown, -1)  # avant : ValueError non interceptée
+    assert _tree(j.root) == before
+    # Relu depuis le disque : la page renommée est bien là, une seule fois.
+    reopened = Journal(j.root)
+    reopened.ranger_dossiers()
+    assert sorted(p.label for p in reopened.activities) == ["(activité sans titre)", "B", "C"]
+    assert _names(reopened) == ["Activité 01", "Activité 02", "Activité 03"]

@@ -595,7 +595,8 @@ class App(tk.Tk):
         if index is None or self.journal.pages[index] is self.editor.page:
             return
         current = self.editor.page
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
         # Le libellé de la page quittée a pu changer (accroche modifiée).
         if current is not None and current in self.journal.pages:
             self._refresh_list()
@@ -635,7 +636,8 @@ class App(tk.Tk):
         return False
 
     def add_activity(self) -> None:
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
         if not self._pret():
             return
         page = self.journal.add_activity("")
@@ -643,7 +645,8 @@ class App(tk.Tk):
         self.set_status("Nouvelle activité ajoutée : saisissez l'accroche et ajoutez les photos.")
 
     def add_cover(self) -> None:
-        self._save_current()
+        if not self._save_current():
+            return
         self.journal.add_cover()
         self._refresh_list(select=0)
 
@@ -655,7 +658,8 @@ class App(tk.Tk):
         if page.is_cover:
             self.set_status("La couverture reste toujours en première page.")
             return
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
         if not self._pret():
             return
         try:
@@ -719,7 +723,8 @@ class App(tk.Tk):
 
     def show_busy(self, exc: Exception) -> None:
         """Explique qu'un fichier ouvert ailleurs empêche l'opération (rien n'a changé)."""
-        if isinstance(exc, (FichierOccupe, RenommageInterrompu, PagesMisesDeCote)):
+        if isinstance(exc, (FichierOccupe, RenommageInterrompu, PagesMisesDeCote,
+                            FileNotFoundError)):
             messagebox.showwarning(_TITLE, str(exc))
         else:
             messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
