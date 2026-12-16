@@ -33,6 +33,10 @@ _DEFAULT_SANS = "Arial"
 #: Largeurs (mm) par défaut des boîtes de texte centrées / alignées à droite.
 _RIGHT_BOX_W_MM = 80.0
 _CENTER_BOX_W_MM = 130.0
+#: Textes d'en-tête placés au plus juste par le layout, et marge (mm) ajoutée à leur
+#: boîte (moins de la moitié de l'écart minimal entre deux textes voisins).
+_FITTED_ROLES = {"classe", "periode", "cover_masthead"}
+_FIT_SLACK_MM = 2.0
 #: Hauteur (mm) des boîtes de texte (généreuse ; les boîtes sont transparentes).
 _LINE_BOX_H_MM = 12.0
 _WRAP_BOX_H_MM = 45.0
@@ -90,8 +94,8 @@ class PptxRenderer(Renderer):
                 shape.line.fill.background()
             shape.shadow.inherit = False
 
-        def style_run(run, role: str) -> None:
-            run.font.size = Pt(self.theme.size(role))
+        def style_run(run, role: str, size_pt: float | None = None) -> None:
+            run.font.size = Pt(size_pt or self.theme.size(role))
             run.font.name = font_name(role)
             run.font.bold = role in _BOLD_ROLES
             run.font.color.rgb = rgb(role)
@@ -106,14 +110,18 @@ class PptxRenderer(Renderer):
 
         def add_simple_text(block: TextBlock) -> None:
             r = block.rect_mm
+            # Une boîte mesurée au plus juste (en-tête) reçoit une petite marge, pour
+            # que PowerPoint ne coupe pas une ligne qui tient pile ; elle reste bien
+            # inférieure à l'écart entre deux textes voisins (pas de chevauchement).
+            slack = _FIT_SLACK_MM if block.role in _FITTED_ROLES and r.w > 0 else 0.0
             if block.align == "right":
-                w = _RIGHT_BOX_W_MM
+                w = r.w + slack if r.w > 0 else _RIGHT_BOX_W_MM
                 x = r.x - w
             elif block.align == "center":
-                w = r.w if r.w > 0 else _CENTER_BOX_W_MM
+                w = r.w + 2 * slack if r.w > 0 else _CENTER_BOX_W_MM
                 x = r.x - w / 2.0
             else:
-                w = r.w if r.w > 0 else 80.0
+                w = r.w + slack if r.w > 0 else 80.0
                 x = r.x
             h = _WRAP_BOX_H_MM if block.role in ("competences", "cover_summary") else _LINE_BOX_H_MM
             tf = new_textbox(x, r.y, w, h)
@@ -124,7 +132,7 @@ class PptxRenderer(Renderer):
                 p.alignment = align_map.get(block.align, PP_ALIGN.LEFT)
                 run = p.add_run()
                 run.text = line
-                style_run(run, block.role)
+                style_run(run, block.role, block.size_pt)
 
         def add_intro(title_block: TextBlock | None, desc_block: TextBlock | None) -> None:
             anchor = title_block or desc_block

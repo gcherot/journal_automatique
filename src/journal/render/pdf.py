@@ -180,7 +180,7 @@ class PdfRenderer(Renderer):
     ) -> float:
         """Dessine un bloc de texte ; renvoie l'ordonnée (mm) sous la dernière ligne."""
         font = self._font_for_role(block.role)
-        size = self.theme.size(block.role)
+        size = block.size_pt or self.theme.size(block.role)
         color = self.theme.colors.get(block.role, "#000000")
         leading_mm = (size * _LEADING) / mm
 

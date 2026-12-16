@@ -26,7 +26,14 @@ prend quelques secondes.
      (double-clic sur une photo ▸ Rogner pour déplacer le cadrage).
 
 Bon à savoir
-   - Toutes les photos sont utilisées, rangées par date de prise de vue.
+   - Les pages suivent l'ordre de la liste (Activité 01, 02, 03…). Dans une
+     page, toutes les photos sont utilisées, rangées par date de prise de vue.
+   - Dans le dossier du journal, chaque page a son dossier « Activité 01 »,
+     « Activité 02 »… Ne les renommez pas et n'en créez pas à la main :
+     utilisez « + Activité », « Monter » et « Descendre » dans l'application.
+   - Si un message dit qu'un fichier est ouvert, fermez le programme indiqué
+     (lecteur PDF, PowerPoint, visionneuse de photos), puis recommencez :
+     rien n'a été modifié entre-temps.
    - Les photos ne sont jamais déformées ; elles peuvent être légèrement
      recadrées (15 % au plus) en évitant de couper les têtes.
    - Une page ou une photo retirée n'est pas effacée : elle est rangée dans le

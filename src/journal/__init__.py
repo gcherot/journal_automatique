@@ -6,4 +6,4 @@ La représentation intermédiaire :class:`journal.models.PageLayout` sert de con
 (sérialisable en JSON) entre le moteur de mise en page et les moteurs de rendu.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

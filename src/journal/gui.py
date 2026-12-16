@@ -29,10 +29,18 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from PIL import Image, ImageOps, ImageTk
 
-from journal.projet import Journal, Page
+from journal.fichiers import FichierOccupe
+from journal.projet import (
+    Journal,
+    Page,
+    PageIntrouvable,
+    PagesMisesDeCote,
+    RenommageInterrompu,
+)
 
 #: Fichier mémorisant le dernier journal ouvert (dans le dossier personnel).
 _SETTINGS = Path.home() / ".journal_de_classe.json"
@@ -73,6 +81,62 @@ def _load_settings() -> dict:
 def _save_settings(data: dict) -> None:
     with contextlib.suppress(OSError):
         _SETTINGS.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def message_long(parent: tk.Misc, text: str, warning: bool = True) -> None:
+    """Affiche un message qui peut être long, sans jamais dépasser de l'écran.
+
+    Fenêtre à la hauteur limitée (texte défilant si besoin) dont le bouton OK reste
+    toujours visible, même sur un portable de 768 px de haut. Un message court passe
+    par la fenêtre habituelle du système.
+    """
+    if len(text) <= 500 and text.count("\n") < 10:
+        show = messagebox.showwarning if warning else messagebox.showinfo
+        show(_TITLE, text, parent=parent)
+        return
+    win = tk.Toplevel(parent)
+    win.title(_TITLE)
+    win.transient(parent)
+    win.resizable(True, True)
+    # Bouton d'abord, en bas : il garde sa place quelle que soit la longueur du texte.
+    bottom = ttk.Frame(win, padding=(12, 6, 12, 12))
+    bottom.pack(side="bottom", fill="x")
+    ok = ttk.Button(bottom, text="OK", command=win.destroy)
+    ok.pack(side="right")
+    body = ttk.Frame(win, padding=(12, 12, 12, 0))
+    body.pack(side="top", fill="both", expand=True)
+    icon = "::tk::icons::warning" if warning else "::tk::icons::information"
+    with contextlib.suppress(tk.TclError):
+        ttk.Label(body, image=icon).pack(side="left", anchor="n", padx=(0, 10))
+    scroll = ttk.Scrollbar(body, orient="vertical")
+    box = tk.Text(body, wrap="word", width=70, relief="flat", borderwidth=0,
+                  background=win.cget("background"), font="TkDefaultFont",
+                  yscrollcommand=scroll.set)
+    scroll.configure(command=box.yview)
+    box.insert("1.0", text)
+    box.configure(state="disabled")
+    # Hauteur : le texte entier s'il est court, sinon au plus la moitié de l'écran.
+    box.pack(side="left", fill="both", expand=True)
+    win.update_idletasks()
+    counted = box.count("1.0", "end", "displaylines")
+    lines = counted[0] if isinstance(counted, tuple) else (counted or text.count("\n") + 1)
+    line_px = max(14, tkfont.nametofont("TkDefaultFont").metrics("linespace"))
+    max_lines = max(8, (win.winfo_screenheight() // 2) // line_px)
+    box.configure(height=min(max_lines, max(lines, 6)))
+    scroll.pack(side="right", fill="y", before=box)
+    win.bind("<Return>", lambda _e: win.destroy())
+    win.bind("<Escape>", lambda _e: win.destroy())
+    win.update_idletasks()
+    # Centrée sur la fenêtre principale, sans sortir de l'écran.
+    x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_reqwidth()) // 2
+    y = parent.winfo_rooty() + (parent.winfo_height() - win.winfo_reqheight()) // 3
+    x = max(0, min(x, win.winfo_screenwidth() - win.winfo_reqwidth()))
+    y = max(0, min(y, win.winfo_screenheight() - win.winfo_reqheight() - 40))
+    win.geometry(f"+{x}+{y}")
+    ok.focus_set()
+    with contextlib.suppress(tk.TclError):
+        win.grab_set()
+    parent.wait_window(win)
 
 
 def _make_thumbnail(path: Path) -> Image.Image:
@@ -295,11 +359,12 @@ class PageEditor(ttk.Frame):
         self.app.settings["photos_dir"] = str(Path(files[0]).parent)
         _save_settings(self.app.settings)
         added = self.page.add_photos([Path(f) for f in files])
-        ignored = len(files) - len(added)
+        skipped = len(files) - len(added)
         self.refresh_photos()
-        self.app.set_status(f"{len(added)} photo(s) ajoutée(s)."
-                            + (f" {ignored} fichier(s) ignoré(s) (format non reconnu)."
-                               if ignored else ""))
+        message = f"{len(added)} photo(s) ajoutée(s)."
+        if skipped:
+            message += f" {skipped} non ajoutée(s) : déjà dans la page, ou format non reconnu."
+        self.app.set_status(message)
 
     def remove_photos(self) -> None:
         if self.page is None:
@@ -311,10 +376,16 @@ class PageEditor(ttk.Frame):
         if not messagebox.askyesno(_TITLE, f"Retirer {len(chosen)} photo(s) de cette page ?\n"
                                    "(Elles restent récupérables dans la corbeille du journal.)"):
             return
+        removed = 0
         for photo in chosen:
-            self.page.remove_photo(photo, self.app.journal.trash)
+            try:
+                self.page.remove_photo(photo, self.app.journal.trash)
+                removed += 1
+            except OSError as exc:  # photo ouverte ailleurs : on le dit, sans doublon
+                self.app.show_busy(exc)
+                break
         self.refresh_photos()
-        self.app.set_status(f"{len(chosen)} photo(s) retirée(s).")
+        self.app.set_status(f"{removed} photo(s) retirée(s).")
 
     def choose_special(self, key: str) -> None:
         file = filedialog.askopenfilename(parent=self, title="Choisissez l'image",
@@ -405,8 +476,7 @@ class App(tk.Tk):
         self.open_buttons = ttk.Frame(bottom)
         self.open_buttons.pack(side="right")
         for text, getter in (("Ouvrir le PDF", lambda: self.journal.pdf_path),
-                             ("Ouvrir le PowerPoint",
-                              lambda: self.journal.pdf_path.with_suffix(".pptx")),
+                             ("Ouvrir le PowerPoint", lambda: self.journal.pptx_path),
                              ("Ouvrir le dossier", lambda: self.journal.root)):
             ttk.Button(self.open_buttons, text=text,
                        command=lambda g=getter: self._open(g())).pack(side="left", padx=3)
@@ -480,6 +550,8 @@ class App(tk.Tk):
         except (OSError, ValueError) as exc:
             messagebox.showerror(_TITLE, f"Impossible d'ouvrir ce journal :\n\n{exc}")
             return
+        # Dossiers de la version 1.0, renommés ou créés à la main : remis en ordre.
+        rangement = self.journal.ranger_dossiers()
         self.settings["journal"] = str(self.journal.root)
         _save_settings(self.settings)
         self.welcome.pack_forget()
@@ -489,6 +561,11 @@ class App(tk.Tk):
         self._update_open_buttons()
         self.set_status("")
         self._refresh_list(select=0)
+        message = rangement.message()
+        if message:
+            # Après l'affichage de la fenêtre, pour que le message apparaisse devant.
+            warning = rangement.avertir
+            self.after(200, lambda: message_long(self, message, warning))
 
     # -- Pages --------------------------------------------------------------- #
     def _refresh_list(self, select: int | None = None) -> None:
@@ -518,7 +595,8 @@ class App(tk.Tk):
         if index is None or self.journal.pages[index] is self.editor.page:
             return
         current = self.editor.page
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
         # Le libellé de la page quittée a pu changer (accroche modifiée).
         if current is not None and current in self.journal.pages:
             self._refresh_list()
@@ -532,19 +610,43 @@ class App(tk.Tk):
         try:
             if self.editor.collect():
                 self.editor.page.save()
+        except PageIntrouvable as exc:  # dossier disparu : on relit le disque
+            messagebox.showwarning(_TITLE, str(exc), parent=self)
+            self._recharger()
+            self._refresh_list(select=0)
+            return False
         except OSError as exc:
             messagebox.showerror(_TITLE, f"Impossible d'enregistrer la page :\n\n{exc}")
             return False
         return True
 
+    def _pret(self) -> bool:
+        """Vrai si l'on peut réorganiser le journal (aucune page mise de côté).
+
+        Sinon, tente aussitôt de remettre les pages en place (le message dit le
+        résultat) et renvoie faux : l'action demandée n'est pas faite, la liste
+        affichée ayant pu changer.
+        """
+        if not self.journal.provisoires():
+            return True
+        self._recharger()
+        self._refresh_list(select=0)
+        if not self.journal.provisoires():
+            self.set_status("Les pages ont été remises en place : vous pouvez continuer.")
+        return False
+
     def add_activity(self) -> None:
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
+        if not self._pret():
+            return
         page = self.journal.add_activity("")
         self._refresh_list(select=self.journal.pages.index(page))
         self.set_status("Nouvelle activité ajoutée : saisissez l'accroche et ajoutez les photos.")
 
     def add_cover(self) -> None:
-        self._save_current()
+        if not self._save_current():
+            return
         self.journal.add_cover()
         self._refresh_list(select=0)
 
@@ -556,12 +658,18 @@ class App(tk.Tk):
         if page.is_cover:
             self.set_status("La couverture reste toujours en première page.")
             return
-        self._save_current()
+        if not self._save_current():
+            return  # dossier disparu : la liste vient d'être relue
+        if not self._pret():
+            return
         try:
             self.journal.move(page, delta)
         except OSError as exc:
-            self._folder_busy(exc)
-            self.journal.reload()
+            self.show_busy(exc)
+            self._recharger()
+            page = next((p for p in self.journal.pages if p.folder == page.folder), page)
+        else:
+            self._signaler_mis_a_part()
         self._refresh_list(select=self.journal.pages.index(page)
                            if page in self.journal.pages else 0)
 
@@ -570,6 +678,8 @@ class App(tk.Tk):
         if index is None:
             return
         page = self.journal.pages[index]
+        if not self._pret():
+            return
         if not messagebox.askyesno(_TITLE, f"Supprimer la page « {page.label} » ?\n\n"
                                    "Elle est placée dans la corbeille du journal "
                                    "(dossier caché « .corbeille »), donc récupérable."):
@@ -578,14 +688,48 @@ class App(tk.Tk):
         try:
             self.journal.remove_page(page)
         except OSError as exc:
-            self._folder_busy(exc)
-            self.journal.reload()
+            self.show_busy(exc)
+            self._recharger()
+        else:
+            self._signaler_mis_a_part()
         self._refresh_list(select=max(0, index - 1))
 
-    def _folder_busy(self, exc: Exception) -> None:
-        messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
-                             "Une photo ou un dossier est peut-être ouvert dans un autre "
-                             f"programme : fermez-le, puis réessayez.\n\n{exc}")
+    def _recharger(self) -> None:
+        """Relit le journal après un échec, sans jamais perdre de page de vue.
+
+        Si un renommage n'a pas pu être annulé, des pages sont restées dans un dossier
+        provisoire caché : on les récupère aussitôt (sinon elles disparaîtraient de la
+        liste et manqueraient au journal généré). Tant que ce n'est pas possible,
+        rien n'est renuméroté et les pages cachées n'apparaissent pas.
+        """
+        self.editor.page = None  # l'ancienne page affichée ne doit pas être réenregistrée
+        if self.journal.provisoires():
+            message = self.journal.ranger_dossiers().message()
+            if message:
+                message_long(self, message)
+        else:
+            self.journal.reload()
+
+    def _signaler_mis_a_part(self) -> None:
+        """Prévient si un dossier étranger a été renommé pour libérer le nom d'une page."""
+        if self.journal.mis_a_part:
+            lignes = [f"• « {old} » s'appelle maintenant « {new} »"
+                      for old, new in self.journal.mis_a_part[:4]]
+            if len(self.journal.mis_a_part) > 4:
+                lignes.append(f"• … et {len(self.journal.mis_a_part) - 4} autre(s)")
+            messagebox.showinfo(_TITLE, "Un dossier qui n'est pas une page du journal "
+                                "portait le nom d'une page : il a été renommé. Rien n'a "
+                                "été effacé.\n\n" + "\n".join(lignes), parent=self)
+
+    def show_busy(self, exc: Exception) -> None:
+        """Explique qu'un fichier ouvert ailleurs empêche l'opération (rien n'a changé)."""
+        if isinstance(exc, (FichierOccupe, RenommageInterrompu, PagesMisesDeCote,
+                            FileNotFoundError)):
+            messagebox.showwarning(_TITLE, str(exc))
+        else:
+            messagebox.showerror(_TITLE, "Impossible de modifier les dossiers du journal.\n"
+                                 "Une photo ou un dossier est peut-être ouvert dans un autre "
+                                 f"programme : fermez-le, puis réessayez.\n\n{exc}")
 
     # -- Génération ---------------------------------------------------------- #
     def generate(self) -> None:
@@ -593,9 +737,14 @@ class App(tk.Tk):
             return
         if not self._save_current():
             return
+        if not self._pret():  # incident précédent : on récupère d'abord
+            return
         problems = self.journal.problems()
         if problems:
-            lines = [f"• {page.label if page else 'Journal'} : {msg}" for page, msg in problems]
+            lines = [f"• {page.label if page else 'Journal'} : {msg}"
+                     for page, msg in problems[:8]]
+            if len(problems) > 8:
+                lines.append(f"• … et {len(problems) - 8} autre(s) problème(s)")
             messagebox.showwarning(_TITLE, "Le journal n'est pas encore complet :\n\n"
                                    + "\n".join(lines))
             first = problems[0][0]
@@ -618,6 +767,8 @@ class App(tk.Tk):
             with contextlib.redirect_stderr(warnings):
                 pdf = self.journal.generate(progress=lambda m: self._events.put(("step", m)))
             self._events.put(("done", (pdf, warnings.getvalue())))
+        except FichierOccupe as exc:  # PDF / PowerPoint précédent ouvert
+            self._events.put(("error", str(exc)))
         except PermissionError:
             self._events.put(("error", "Impossible d'écrire le journal : le PDF ou le "
                               "PowerPoint est probablement ouvert. Fermez-le, puis "

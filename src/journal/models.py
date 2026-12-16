@@ -196,12 +196,16 @@ class TextBlock:
         align: Alignement horizontal (``"left" | "right" | "center"``). Pour
             ``"right"``, ``rect_mm.x`` désigne le bord droit d'ancrage ; pour
             ``"center"``, le centre horizontal.
+        size_pt: Taille de police imposée (pt), ou ``None`` pour celle du thème.
+            Sert à réduire un texte trop long pour sa place (ex. une classe
+            longue qui toucherait la période).
     """
 
     text: str
     rect_mm: Rect
     role: str
     align: str = "left"
+    size_pt: float | None = None
 
 
 @dataclass
@@ -269,6 +273,7 @@ class PageLayout:
                     "text": t.text,
                     "role": t.role,
                     "align": t.align,
+                    "size_pt": t.size_pt,
                     "rect_mm": [t.rect_mm.x, t.rect_mm.y, t.rect_mm.w, t.rect_mm.h],
                 }
                 for t in self.texts
@@ -294,6 +299,7 @@ class PageLayout:
                 rect_mm=Rect(*t["rect_mm"]),
                 role=t["role"],
                 align=t.get("align", "left"),
+                size_pt=t.get("size_pt"),
             )
             for t in data.get("texts", [])
         ]
