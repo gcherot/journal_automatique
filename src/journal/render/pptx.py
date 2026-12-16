@@ -33,6 +33,10 @@ _DEFAULT_SANS = "Arial"
 #: Largeurs (mm) par défaut des boîtes de texte centrées / alignées à droite.
 _RIGHT_BOX_W_MM = 80.0
 _CENTER_BOX_W_MM = 130.0
+#: Textes d'en-tête placés au plus juste par le layout, et marge (mm) ajoutée à leur
+#: boîte (moins de la moitié de l'écart minimal entre deux textes voisins).
+_FITTED_ROLES = {"classe", "periode", "cover_masthead"}
+_FIT_SLACK_MM = 2.0
 #: Hauteur (mm) des boîtes de texte (généreuse ; les boîtes sont transparentes).
 _LINE_BOX_H_MM = 12.0
 _WRAP_BOX_H_MM = 45.0
@@ -106,14 +110,18 @@ class PptxRenderer(Renderer):
 
         def add_simple_text(block: TextBlock) -> None:
             r = block.rect_mm
+            # Une boîte mesurée au plus juste (en-tête) reçoit une petite marge, pour
+            # que PowerPoint ne coupe pas une ligne qui tient pile ; elle reste bien
+            # inférieure à l'écart entre deux textes voisins (pas de chevauchement).
+            slack = _FIT_SLACK_MM if block.role in _FITTED_ROLES and r.w > 0 else 0.0
             if block.align == "right":
-                w = r.w + 2.0 if r.w > 0 else _RIGHT_BOX_W_MM
+                w = r.w + slack if r.w > 0 else _RIGHT_BOX_W_MM
                 x = r.x - w
             elif block.align == "center":
-                w = r.w if r.w > 0 else _CENTER_BOX_W_MM
+                w = r.w + 2 * slack if r.w > 0 else _CENTER_BOX_W_MM
                 x = r.x - w / 2.0
             else:
-                w = r.w if r.w > 0 else 80.0
+                w = r.w + slack if r.w > 0 else 80.0
                 x = r.x
             h = _WRAP_BOX_H_MM if block.role in ("competences", "cover_summary") else _LINE_BOX_H_MM
             tf = new_textbox(x, r.y, w, h)
